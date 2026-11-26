@@ -13,8 +13,6 @@ import io.ktor.client.plugins.compression.ContentEncoding
 import io.ktor.client.plugins.compression.brotli
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
-import io.ktor.client.plugins.logging.LogLevel
-import io.ktor.client.plugins.logging.Logging
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.HttpSendPipeline
 import io.ktor.client.request.header
@@ -69,10 +67,6 @@ object Innertube {
             brotli(1.0f)
             gzip(0.9f)
             deflate(0.8f)
-        }
-
-        install(Logging) {
-            level = LogLevel.INFO
         }
 
         install(OriginInterceptor)

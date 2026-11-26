@@ -56,13 +56,11 @@ class CatchingDataSourceFactory(
 ) : DataSource.Factory {
     inner class Source(private val parent: DataSource) : DataSource by parent {
         private fun handle(ex: Throwable): Nothing {
-            ex.printStackTrace()
-
             when (ex) {
                 is PlaybackException -> throw ex
                 is IOException -> throw ex.also { onError?.invoke(it) }
                 else -> throw PlaybackException(
-                    /* message = */ "Unknown playback error",
+                    /* message = */ "Playback source failed",
                     /* cause = */ ex,
                     /* errorCode = */ PlaybackException.ERROR_CODE_UNSPECIFIED
                 ).also { onError?.invoke(it) }
@@ -99,13 +97,9 @@ class FallbackDataSourceFactory(
         override fun open(dataSpec: DataSpec) = runCatching {
             parent.open(dataSpec)
         }.getOrElse { ex ->
-            ex.printStackTrace()
-
             runCatching {
                 fallback.createDataSource().open(dataSpec)
-            }.getOrElse { fallbackEx ->
-                fallbackEx.printStackTrace()
-
+            }.getOrElse {
                 throw ex
             }
         }
@@ -210,7 +204,6 @@ class UserAgentOverridingDataSourceFactory(
         }
 
         override fun open(dataSpec: DataSpec): Long {
-            Log.d("UserAgentOverridingDS", "open() called, position=${dataSpec.position}, uri=${dataSpec.uri}")
             val ua = dataSpec.httpRequestHeaders["User-Agent"]
             val cleanSpec = if (ua != null)
                 dataSpec.buildUpon()
