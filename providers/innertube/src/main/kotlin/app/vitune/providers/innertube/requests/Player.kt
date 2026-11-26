@@ -11,71 +11,47 @@ import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.util.generateNonceSuspend
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.CancellationException
 
-private suspend fun Innertube.tryContexts(
+private suspend fun Innertube.requestPlayer(
     body: PlayerBody,
-    checkIsValid: Boolean,
-    refreshVisitorData: Boolean,
-    vararg contexts: Context
-): PlayerResponse? {
-    contexts.forEach { baseContext ->
-        if (!currentCoroutineContext().isActive) return null
+    refreshVisitorData: Boolean
+): PlayerResponse {
+    val baseContext = Context.DefaultVisionOS
+    val context = visitorData(context = baseContext, refresh = refreshVisitorData)
+        ?.let { baseContext.copy(client = baseContext.client.copy(defaultVisitorData = it)) }
+        ?: baseContext
+    val cpn = generateNonceSuspend(16)
 
-        val context = visitorData(context = baseContext, refresh = refreshVisitorData)
-            ?.let { baseContext.copy(client = baseContext.client.copy(defaultVisitorData = it)) }
-            ?: baseContext
+    return client.post(if (context.client.music) PLAYER_MUSIC else PLAYER) {
+        setBody(
+            body.copy(
+                context = context,
+                cpn = cpn
+            )
+        )
 
-        logger.info("Trying ${context.client.clientName} ${context.client.clientVersion} ${context.client.platform}")
-        val cpn = generateNonceSuspend(16)
-        runCatchingCancellable {
-            client.post(if (context.client.music) PLAYER_MUSIC else PLAYER) {
-                setBody(
-                    body.copy(
-                        context = context,
-                        cpn = cpn
-                    )
-                )
+        context.apply()
 
-                context.apply()
-
-                parameter("t", generateNonceSuspend(12))
-                header("X-Goog-Api-Format-Version", "2")
-                parameter("id", body.videoId)
-            }.body<PlayerResponse>()
-        }
-            ?.onFailure { logger.warn("Player request failed for ${context.client.clientName}", it) }
-            ?.getOrNull()
-            ?.takeIf { !checkIsValid || it.isValid }
-            ?.let {
-                return it.copy(
-                    cpn = cpn,
-                    context = context
-                )
-            }
-    }
-
-    return null
+        parameter("t", generateNonceSuspend(12))
+        header("X-Goog-Api-Format-Version", "2")
+        parameter("id", body.videoId)
+    }.body<PlayerResponse>().copy(
+        cpn = cpn,
+        context = context
+    )
 }
 
 private val PlayerResponse.isValid
     get() = playabilityStatus?.status == "OK" &&
         streamingData?.adaptiveFormats?.any { it.url != null } == true
 
-suspend fun Innertube.player(
-    body: PlayerBody,
-    checkIsValid: Boolean = true
-): Result<PlayerResponse?>? = runCatchingCancellable {
-    tryContexts(
-        body = body,
-        checkIsValid = checkIsValid,
-        refreshVisitorData = false,
-        Context.DefaultVisionOS
-    ) ?: tryContexts(
-        body = body,
-        checkIsValid = checkIsValid,
-        refreshVisitorData = true,
-        Context.DefaultVisionOS
-    )
+suspend fun Innertube.player(body: PlayerBody): Result<PlayerResponse>? = runCatchingCancellable {
+    val first = runCatchingCancellable { requestPlayer(body, refreshVisitorData = false) }
+        ?.getOrNull()
+
+    first?.takeIf { it.isValid }
+        ?: runCatchingCancellable { requestPlayer(body, refreshVisitorData = true) }
+            ?.getOrElse { first ?: throw it }
+        ?: throw CancellationException()
 }

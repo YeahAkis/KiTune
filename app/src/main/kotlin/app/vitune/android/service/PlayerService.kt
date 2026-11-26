@@ -22,6 +22,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
+import android.util.Log
 import android.widget.RemoteViews
 import android.support.v4.media.session.MediaSessionCompat
 import android.text.format.DateUtils
@@ -140,6 +141,7 @@ import app.vitune.providers.sponsorblock.SponsorBlock
 import app.vitune.providers.sponsorblock.models.Action
 import app.vitune.providers.sponsorblock.models.Category
 import app.vitune.providers.sponsorblock.requests.segments
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -590,16 +592,24 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     override fun onPlayerError(error: PlaybackException) {
         super.onPlayerError(error)
 
+        val failedId = player.currentMediaItem?.mediaId
+
         if (
             error.findCause<InvalidResponseCodeException>()?.responseCode == 416
         ) {
+            Log.w(TAG, "$failedId: requested range is out of bounds, preparing again")
             player.pause()
             player.prepare()
             player.play()
             return
         }
 
-        if (maybeRecoverFromNetworkError(error)) return
+        if (maybeRecoverFromNetworkError(error)) {
+            Log.w(TAG, "$failedId: ${error.failure}, retry $errorRecoveryAttempts of $MAX_ERROR_RECOVERY_ATTEMPTS")
+            return
+        }
+
+        Log.e(TAG, "$failedId: ${error.failure}\n${error.detail}", error)
 
         if (!PlayerPreferences.skipOnError || !player.hasNextMediaItem()) return
 
@@ -1244,7 +1254,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             this
                 .setContentTitle(mediaMetadata.title?.toString().orEmpty())
                 .setContentText(mediaMetadata.artist?.toString().orEmpty())
-                .setSubText(player.playerError?.message)
+                .setSubText(player.playerError?.let { getString(it.failure.message) })
                 .setLargeIcon(bitmapProvider.bitmap)
                 .setAutoCancel(false)
                 .setOnlyAlertOnce(true)
@@ -1630,6 +1640,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         const val SLEEP_TIMER_MAX_MILLIS = 10 * 60 * MINUTE_MILLIS
         private const val SLEEP_TIMER_REQUEST_CODE = 1
         private const val PREFETCH_LOOKAHEAD = 5
+        private const val TAG = "Playback"
 
         fun createDatabaseProvider(context: Context) = StandaloneDatabaseProvider(context)
         fun createCache(
@@ -1674,7 +1685,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                     }
                 }
             }.getOrElse {
-                if (context.hasValidatedNetwork && !it.isNetworkFailure()) throw it
+                if (!context.hasValidatedNetwork) throw OfflineException(it)
+                if (!it.isNetworkFailure()) throw it
                 throw IOException("Couldn't resolve a stream for $mediaId because of a network failure", it)
             }
 
@@ -1790,20 +1802,39 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             return listOf(cachedItag) + itags
         }
 
+        private fun videoIdMismatch(returned: String?) = StreamUnavailableException(
+            failure = PlaybackFailure.IdMismatch,
+            message = "Got video $returned instead"
+        )
+
+        private fun noAudioFormat(message: String) = StreamUnavailableException(
+            failure = PlaybackFailure.NoAudioFormat,
+            message = message
+        )
+
         private suspend fun viaInnertube(mediaId: String, itags: List<Int>): ResolvedStream {
             val response = withTimeout(INNERTUBE_RESOLVE_TIMEOUT) {
                 Innertube.player(PlayerBody(videoId = mediaId))
-            }?.getOrThrow() ?: throw IllegalStateException("Unplayable (InnerTube: no valid response)")
+            }?.getOrThrow() ?: throw CancellationException("InnerTube request was cancelled")
+
+            val status = response.playabilityStatus?.status
+            if (status != "OK") {
+                val reason = response.playabilityStatus?.reason
+                throw StreamUnavailableException(
+                    failure = playabilityFailure(status, reason),
+                    message = listOfNotNull(status ?: "No playability status", reason).joinToString(", ")
+                )
+            }
 
             response.videoDetails?.videoId?.let {
-                if (it != mediaId) throw IllegalStateException("Video ID Mismatch")
+                if (it != mediaId) throw videoIdMismatch(it)
             }
 
             val format = response.streamingData?.audioFormat(itags)
-                ?: throw IllegalStateException("Unplayable (InnerTube: no audio format)")
+                ?: throw noAudioFormat("No audio format")
             val uri = runCatching { format.url?.toUri() }.getOrNull()
                 ?.let { url -> response.cpn?.let { url.buildUpon().appendQueryParameter("cpn", it).build() } ?: url }
-                ?: throw IllegalStateException("Unplayable (InnerTube: no URL)")
+                ?: throw noAudioFormat("No URL")
 
             return ResolvedStream(
                 uri = uri,
@@ -1831,9 +1862,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             val audioStream = itags.firstNotNullOfOrNull { itag ->
                 streamInfo.audioStreams.firstOrNull { it.itag == itag }
             } ?: streamInfo.audioStreams.maxByOrNull { it.bitrate }
-                ?: throw IllegalStateException("Unplayable (NewPipe: no audio streams)")
+                ?: throw noAudioFormat("No audio streams")
             val uri = runCatching { audioStream.content.toUri() }.getOrNull()
-                ?: throw IllegalStateException("Unplayable (NewPipe: no content URL)")
+                ?: throw noAudioFormat("No content URL")
 
             return ResolvedStream(
                 uri = uri,
@@ -1854,13 +1885,13 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                     YouTubeDLResponse.fromString(Dependencies.runDownload(mediaId))
                 }
             }
-            if (info.id != mediaId) throw IllegalStateException("Video ID Mismatch")
+            if (info.id != mediaId) throw videoIdMismatch(info.id)
             val preferred = itags.firstNotNullOfOrNull { itag ->
                 info.formats?.firstOrNull { it.formatId == itag.toString() && it.url != null }
             }
             val format = preferred ?: info.formats?.firstOrNull { it.formatId == info.formatId }
             val uri = runCatching { (preferred?.url ?: info.url)?.toUri() }.getOrNull()
-                ?: throw IllegalStateException("Unplayable (yt-dlp: no URL)")
+                ?: throw noAudioFormat("No URL")
 
             return ResolvedStream(
                 uri = uri,
@@ -1876,22 +1907,26 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         }
 
         private suspend fun resolveStream(mediaId: String, itags: List<Int>): ResolvedStream {
-            val extractors: List<suspend (String, List<Int>) -> ResolvedStream> =
+            val innertube = "InnerTube" to ::viaInnertube
+            val newPipe = "NewPipe" to ::viaNewPipe
+            val ytDlp = "yt-dlp" to ::viaYtDlp
+
+            val extractors: List<Pair<String, suspend (String, List<Int>) -> ResolvedStream>> =
                 when (PlayerPreferences.extractorMode) {
-                    ExtractorMode.InnerTube -> listOf(::viaInnertube, ::viaNewPipe, ::viaYtDlp)
-                    ExtractorMode.NewPipe -> listOf(::viaNewPipe, ::viaInnertube, ::viaYtDlp)
-                    ExtractorMode.YtDlp -> listOf(::viaYtDlp, ::viaNewPipe, ::viaInnertube)
+                    ExtractorMode.InnerTube -> listOf(innertube, newPipe, ytDlp)
+                    ExtractorMode.NewPipe -> listOf(newPipe, innertube, ytDlp)
+                    ExtractorMode.YtDlp -> listOf(ytDlp, newPipe, innertube)
                 }
 
-            var failure: Throwable? = null
-            extractors.forEach { extractor ->
+            val attempts = mutableListOf<ExtractorAttempt>()
+            extractors.forEach { (name, extractor) ->
                 runCatching { return extractor(mediaId, itags) }.onFailure {
-                    it.printStackTrace()
-                    failure?.addSuppressed(it) ?: run { failure = it }
+                    Log.w(TAG, "$mediaId: $name failed, ${it.summary}")
+                    attempts += ExtractorAttempt(name, it)
                 }
             }
 
-            throw IllegalStateException("Unplayable: all extractors failed", failure)
+            throw StreamResolutionException(attempts)
         }
     }
 }

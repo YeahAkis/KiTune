@@ -58,3 +58,5 @@
 -dontwarn org.slf4j.impl.StaticLoggerBinder
 
 -keep class ch.qos.logback.classic.android.** { *; }
+
+-keepnames class * extends java.lang.Throwable

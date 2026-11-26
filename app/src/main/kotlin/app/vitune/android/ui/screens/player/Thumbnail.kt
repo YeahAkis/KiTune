@@ -51,11 +51,8 @@ import app.vitune.android.Database
 import app.vitune.android.LocalPlayerServiceBinder
 import app.vitune.android.R
 import app.vitune.android.preferences.PlayerPreferences
-import app.vitune.android.service.LoginRequiredException
-import app.vitune.android.service.PlayableFormatNotFoundException
-import app.vitune.android.service.RestrictedVideoException
-import app.vitune.android.service.UnplayableException
-import app.vitune.android.service.VideoIdMismatchException
+import app.vitune.android.service.detail
+import app.vitune.android.service.failure
 import app.vitune.android.service.isLocal
 import app.vitune.android.ui.modifiers.onSwipe
 import app.vitune.android.utils.forceSeekToNext
@@ -68,8 +65,6 @@ import app.vitune.core.ui.LocalAppearance
 import app.vitune.core.ui.utils.px
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
-import java.net.UnknownHostException
-import java.nio.channels.UnresolvedAddressException
 
 @Composable
 fun Thumbnail(
@@ -247,21 +242,7 @@ fun Thumbnail(
                 isDisplayed = error != null,
                 messageProvider = {
                     if (currentWindow.mediaItem.isLocal) stringResource(R.string.error_local_music_deleted)
-                    else when (error?.cause?.cause) {
-                        is UnresolvedAddressException, is UnknownHostException ->
-                            stringResource(R.string.error_network)
-
-                        is PlayableFormatNotFoundException -> stringResource(R.string.error_unplayable)
-
-                        is UnplayableException -> stringResource(R.string.error_source_deleted)
-
-                        is LoginRequiredException, is RestrictedVideoException ->
-                            stringResource(R.string.error_server_restrictions)
-
-                        is VideoIdMismatchException -> stringResource(R.string.error_id_mismatch)
-
-                        else -> stringResource(R.string.error_unknown_playback)
-                    }
+                    else error?.let { "${stringResource(it.failure.message)}\n\n${it.detail}" }.orEmpty()
                 },
                 onDismiss = { binder?.player?.prepare() },
                 modifier = Modifier.height(height.px.dp)
