@@ -30,6 +30,8 @@ import java.io.IOException
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 
+private val noise = listOf("ViewPostIme pointer", "ViewPostIme key", "setRequestedFrameRate")
+
 private val logcatDateTimeFormat = LocalDateTime.Format {
     date(
         LocalDate.Format {
@@ -100,7 +102,8 @@ sealed interface Logcat : Parcelable {
             @Suppress("LoopWithTooManyJumpStatements", "SwallowedException")
             while (ctx.isActive) {
                 try {
-                    emit((reader.readLine() ?: break).toLine(id++))
+                    val line = reader.readLine() ?: break
+                    if (noise.none { it in line }) emit(line.toLine(id++))
                 } catch (_: IOException) {
                     break
                 }

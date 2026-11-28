@@ -59,6 +59,8 @@ import app.vitune.core.ui.utils.ActivityIntentBundleAccessor
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 
+private const val MAX_SHARED_LOG_LENGTH = 100_000
+
 @Route
 @Composable
 fun LogsScreen() {
@@ -156,7 +158,7 @@ fun LogsList(modifier: Modifier = Modifier) = Box(modifier = modifier.fillMaxSiz
 
                         is Logcat.RawLine -> it.raw
                     }
-                }
+                }.takeLast(MAX_SHARED_LOG_LENGTH)
             }
 
             context.startActivity(
