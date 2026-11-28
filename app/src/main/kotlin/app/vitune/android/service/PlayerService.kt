@@ -273,6 +273,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     private var isSleepTimerFading = false
     private var errorRecoveryJob: Job? = null
     private var errorRecoveryAttempts = 0
+    private val repairedMediaIds = mutableSetOf<String>()
 
     override var isInvincibilityEnabled by mutableStateOf(false)
 
@@ -604,6 +605,11 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             return
         }
 
+        if (maybeRecoverFromDamagedCache(error)) {
+            Log.w(TAG, "$failedId: cached audio is damaged, fetching it again")
+            return
+        }
+
         if (maybeRecoverFromNetworkError(error)) {
             Log.w(TAG, "$failedId: ${error.failure}, retry $errorRecoveryAttempts of $MAX_ERROR_RECOVERY_ATTEMPTS")
             return
@@ -648,6 +654,23 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
     private fun maybeRecoverPlaybackError() {
         if (player.playerError != null) player.prepare()
+    }
+
+    private fun maybeRecoverFromDamagedCache(error: PlaybackException): Boolean {
+        val mediaItem = player.currentMediaItem ?: return false
+        if (mediaItem.isLocal || error.failure != PlaybackFailure.DamagedData) return false
+        if (!repairedMediaIds.add(mediaItem.mediaId)) return false
+
+        coroutineScope.launch(Dispatchers.IO) {
+            cache.removeResource(mediaItem.localConfiguration?.customCacheKey ?: mediaItem.mediaId)
+            streamUriCache.clear()
+
+            withContext(Dispatchers.Main) {
+                if (player.playerError != null && player.currentMediaItem?.mediaId == mediaItem.mediaId)
+                    player.prepare()
+            }
+        }
+        return true
     }
 
     private fun maybeRecoverFromNetworkError(error: PlaybackException): Boolean {
@@ -1869,7 +1892,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             return ResolvedStream(
                 uri = uri,
                 fileSize = audioStream.itagItem?.contentLength?.takeIf { it > 0 },
-                formatId = audioStream.format?.id?.toString(),
+                formatId = audioStream.itag.toString(),
                 bitrate = audioStream.bitrate.toLong() * 1000L,
                 mimeType = audioStream.format?.mimeType,
                 lastModified = null,
