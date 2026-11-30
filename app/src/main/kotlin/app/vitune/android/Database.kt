@@ -375,6 +375,9 @@ interface DatabaseAccessor {
     @Query("UPDATE Song SET totalPlayTimeMs = totalPlayTimeMs + :addition WHERE id = :id")
     fun incrementTotalPlayTimeMs(id: String, addition: Long)
 
+    @Query("UPDATE Song SET totalPlayTimeMs = 0 WHERE id = :id")
+    fun resetTotalPlayTimeMs(id: String)
+
     @Query("SELECT * FROM PipedSession")
     fun pipedSessions(): Flow<List<PipedSession>>
 

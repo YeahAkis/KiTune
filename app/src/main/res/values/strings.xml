@@ -389,6 +389,9 @@
     <string name="reset_blacklist">Reset blacklist</string>
     <string name="blacklist_empty">Blacklist empty</string>
     <string name="pre_cache">Pre cache</string>
+    <string name="remove_from_cache">Remove from cache</string>
+    <string name="reset_play_time">Reset play time</string>
+    <string name="confirm_reset_play_time">Do you really want to reset the play time of this song? Its listening history will be wiped.\nThis action is irreversible.</string>
     <string name="swipe_to_hide_song">Swipe to hide song</string>
     <string name="swipe_to_hide_song_description">When you swipe a song to the left, it gets removed from the database and cache</string>
     <string name="swipe_to_hide_song_confirm">Confirm swipe to hide song</string>

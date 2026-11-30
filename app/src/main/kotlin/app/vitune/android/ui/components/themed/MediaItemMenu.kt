@@ -285,6 +285,9 @@ fun MediaItemMenu(
     var height by remember { mutableStateOf(0.dp) }
     var likedAt by remember { mutableStateOf<Long?>(null) }
     var isBlacklisted by remember { mutableStateOf(false) }
+    var hasCache by remember { mutableStateOf(false) }
+    var hasPlayTime by remember { mutableStateOf(false) }
+    var isResettingPlayTime by remember { mutableStateOf(false) }
 
     val extras = remember(mediaItem) { mediaItem.mediaMetadata.extras?.songBundle }
 
@@ -310,6 +313,8 @@ fun MediaItemMenu(
         withContext(Dispatchers.IO) {
             if (albumInfo == null) albumInfo = Database.songAlbumInfo(mediaItem.mediaId)
             if (artistsInfo == null) artistsInfo = Database.songArtistInfo(mediaItem.mediaId)
+            hasCache = !mediaItem.isLocal &&
+                binder?.cache?.getCachedSpans(mediaItem.mediaId)?.isNotEmpty() == true
 
             launch {
                 Database
@@ -318,11 +323,28 @@ fun MediaItemMenu(
             }
             launch {
                 Database
+                    .song(mediaItem.mediaId)
+                    .collect { hasPlayTime = (it?.totalPlayTimeMs ?: 0L) > 0L }
+            }
+            launch {
+                Database
                     .blacklisted(mediaItem.mediaId)
                     .collect { isBlacklisted = it }
             }
         }
     }
+
+    if (isResettingPlayTime) ConfirmationDialog(
+        text = stringResource(R.string.confirm_reset_play_time),
+        onDismiss = { isResettingPlayTime = false },
+        onConfirm = {
+            transaction {
+                Database.resetTotalPlayTimeMs(mediaItem.mediaId)
+                Database.clearEventsFor(mediaItem.mediaId)
+            }
+            onDismiss()
+        }
+    )
 
     AnimatedContent(
         targetState = isViewingPlaylists,
@@ -645,6 +667,21 @@ fun MediaItemMenu(
                         )
                     }.exceptionOrNull()?.printStackTrace()
                 }
+            )
+
+            if (hasCache) MenuEntry(
+                icon = R.drawable.close,
+                text = stringResource(R.string.remove_from_cache),
+                onClick = {
+                    onDismiss()
+                    query { binder?.cache?.removeResource(mediaItem.mediaId) }
+                }
+            )
+
+            if (hasPlayTime) MenuEntry(
+                icon = R.drawable.time,
+                text = stringResource(R.string.reset_play_time),
+                onClick = { isResettingPlayTime = true }
             )
 
             if (!mediaItem.isLocal) AnimatedContent(
