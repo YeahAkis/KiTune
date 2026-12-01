@@ -47,7 +47,8 @@ android {
         abi {
             isEnable = true
             reset()
-            isUniversalApk = false
+            include(*abis.toTypedArray())
+            isUniversalApk = true
         }
     }
 
