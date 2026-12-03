@@ -32,7 +32,7 @@ internal data class Identify(
     data class Properties(
         val os: String = "Android",
         val browser: String = "Discord Android",
-        val device: String = "ViTune"
+        val device: String = "KiTune"
     )
 }
 

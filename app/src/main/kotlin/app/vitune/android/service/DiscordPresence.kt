@@ -193,7 +193,7 @@ class DiscordPresence(
     }
 
     private companion object {
-        const val APP_NAME = "ViTune"
+        const val APP_NAME = "KiTune"
         const val APPLICATION_ID = "1563910077906165760"
 
         const val IMAGE_SIZE = 512
