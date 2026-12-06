@@ -7,14 +7,20 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -24,13 +30,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationCompat
 import androidx.core.net.toUri
 import androidx.work.Constraints
@@ -310,23 +320,18 @@ private fun AboutVersionCredits(
     modifier: Modifier = Modifier
 ) {
     val (colorPalette, typography) = LocalAppearance.current
-    val labelStyle = typography.xxxl.bold.copy(
-        color = colorPalette.text,
-        fontFamily = FontFamily(Font(R.font.league_gothic))
-    )
     val nameStyle = typography.xxl.bold.copy(color = colorPalette.accent)
     val creditStyle = typography.xs.semiBold.copy(color = colorPalette.textDisabled)
 
     Row(
-        verticalAlignment = Alignment.Top,
+        verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 24.dp, vertical = 8.dp)
     ) {
-        BasicText(
-            text = "v$versionName",
-            style = labelStyle,
-            modifier = Modifier.padding(start = 16.dp)
+        VersionFox(
+            versionName = versionName,
+            modifier = Modifier.padding(start = 5.dp)
         )
 
         Spacer(modifier = Modifier.weight(1f))
@@ -349,5 +354,38 @@ private fun AboutVersionCredits(
                 modifier = Modifier.fillMaxWidth()
             )
         }
+    }
+}
+
+@Composable
+private fun VersionFox(
+    versionName: String,
+    modifier: Modifier = Modifier
+) {
+    val (colorPalette, typography) = LocalAppearance.current
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(56.dp)
+            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+    ) {
+        Image(
+            painter = painterResource(R.drawable.fox_blank),
+            contentDescription = null,
+            colorFilter = ColorFilter.tint(colorPalette.textSecondary),
+            modifier = Modifier.fillMaxSize()
+        )
+
+        BasicText(
+            text = versionName,
+            style = typography.s.bold.center,
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = 18.sp),
+            modifier = Modifier
+                .graphicsLayer { blendMode = BlendMode.DstOut }
+                .padding(top = 4.dp)
+                .width(36.dp)
+        )
     }
 }
