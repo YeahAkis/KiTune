@@ -285,8 +285,11 @@
     <string name="backup_description">Personal preferences (i.e. the theme mode) and the cache are excluded.</string>
     <string name="backup_action_description">Export the database to the external storage</string>
     <string name="restore">Restore</string>
-    <string name="restore_warning">Existing data will be overwritten.\nKiTune will automatically close itself after restoring the database.</string>
+    <string name="restore_warning">Existing data will be overwritten.\nKiTune will restart after restoring the database.</string>
     <string name="restore_description">Import the database from the external storage</string>
+    <string name="restoring">Bringing your music back</string>
+    <string name="restore_failed">That backup couldn\'t be restored.\nNothing was changed.</string>
+    <string name="restore_back">Back to KiTune</string>
     <string name="other">Other</string>
     <string name="android_auto">Android Auto</string>
     <string name="android_auto_description">Enable Android Auto support</string>

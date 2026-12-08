@@ -15,8 +15,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import app.vitune.android.Database
-import app.vitune.android.DatabaseDependency
 import app.vitune.android.R
+import app.vitune.android.RestoreActivity
 import app.vitune.android.internal
 import app.vitune.android.preferences.DataPreferences
 import app.vitune.android.query
@@ -26,17 +26,13 @@ import app.vitune.android.transaction
 import app.vitune.android.ui.screens.Route
 import app.vitune.android.utils.toast
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.io.FileInputStream
-import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.system.exitProcess
 
 @SuppressLint("RestrictedApi")
 @Route
@@ -74,39 +70,10 @@ fun DatabaseSettings() = with(DataPreferences) {
             withContext(Dispatchers.IO) {
                 context.stopService(Intent(context, PlayerService::class.java))
                 context.stopService(Intent(context, PrecacheService::class.java))
-
                 Database.checkpoint()
-                Database.internal.close()
-
-                val dbFile = File(Database.internal.path)
-                val tempFile = File(dbFile.parentFile, "${dbFile.name}.restoring")
-
-                context.applicationContext.contentResolver.openInputStream(uri)
-                    ?.use { inputStream ->
-                        FileOutputStream(tempFile).use { outputStream ->
-                            inputStream.copyTo(outputStream)
-                            outputStream.fd.sync()
-                        }
-                    } ?: error("Could not open backup file")
-
-                File("${dbFile.path}-wal").delete()
-                File("${dbFile.path}-shm").delete()
-                if (dbFile.exists() && !dbFile.delete()) error("Could not replace database")
-                if (!tempFile.renameTo(dbFile)) error("Could not move restored database into place")
-
-                DatabaseDependency.reload()
             }
 
-            withContext(Dispatchers.Main) {
-                val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
-                    ?: return@withContext
-
-                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                context.startActivity(launchIntent)
-
-                delay(250)
-                exitProcess(0)
-            }
+            RestoreActivity.start(context, uri)
         }
     }
 

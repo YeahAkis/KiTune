@@ -69,6 +69,14 @@
             android:value="false" />
 
         <activity
+            android:name=".RestoreActivity"
+            android:configChanges="colorMode|density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|mcc|mnc|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:process=":restore"
+            android:theme="@style/Theme.ViTune.NoActionBar" />
+
+        <activity
             android:name=".DiscordLoginActivity"
             android:exported="false"
             android:theme="@style/Theme.ViTune.NoActionBar"
