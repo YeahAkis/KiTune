@@ -73,7 +73,6 @@ jobs:
         run: |
           export ANDROID_VERSION_CODE="$(git rev-list --count HEAD)"
           ./gradlew :app:assembleNightly
-          ./gradlew :app:assembleNightly
 
       - name: Collect APKs
         run: |

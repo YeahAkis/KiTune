@@ -117,31 +117,38 @@ android {
     }
 }
 
-afterEvaluate {
-    val jniLibs = file("${layout.projectDirectory}/src/main/jniLibs").also { it.mkdirs() }
-    android.buildTypes.forEach { type ->
-        val typeCapitalized = type.name.let {
-            it.first().uppercase() + it.substring(1)
+abstract class CopyQuickJsTask : DefaultTask() {
+    @get:InputFiles
+    abstract val binaries: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val output = outputDirectory.get().asFile
+        output.deleteRecursively()
+
+        val found = binaries.asFileTree.filter { it.name == "qjs" }.files
+        check(found.isNotEmpty()) { "The native build did not produce qjs" }
+
+        found.forEach { binary ->
+            binary.copyTo(output.resolve(binary.parentFile.name).resolve("libqjs.so"), overwrite = true)
+        }
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val name = variant.name.replaceFirstChar { it.uppercase() }
+        val cmakeBuildType = if (variant.buildType == "debug") "Debug" else "RelWithDebInfo"
+
+        val copyQuickJs = tasks.register<CopyQuickJsTask>("copy${name}QuickJs") {
+            dependsOn("externalNativeBuild$name")
+            binaries.from(layout.buildDirectory.dir("intermediates/cxx/$cmakeBuildType"))
         }
 
-        tasks.named("assemble${typeCapitalized}").configure {
-            doFirst {
-                val cxxDir =
-                    file("${layout.buildDirectory.get()}/intermediates/cxx/${if (typeCapitalized == "Debug") "Debug" else "RelWithDebInfo"}")
-
-                cxxDir.walkTopDown().forEach cxx@{ f ->
-                    if (f.name != "qjs") return@cxx
-
-                    f.copyTo(
-                        target = jniLibs
-                            .resolve(f.parentFile.name)
-                            .also { it.mkdirs() }
-                            .resolve("libqjs.so"), // disguise because fuck you
-                        overwrite = true
-                    )
-                }
-            }
-        }
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(copyQuickJs, CopyQuickJsTask::outputDirectory)
     }
 }
 
