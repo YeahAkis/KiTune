@@ -1,8 +1,8 @@
 name: Nightly
 
 on:
-  push:
-    branches: [dev]
+  schedule:
+    - cron: "0 2 * * *"
   workflow_dispatch:
 
 permissions:
@@ -13,11 +13,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.dev.outputs.sha }}
+      build: ${{ steps.dev.outputs.build }}
+    steps:
+      - id: dev
+        env:
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          sha="$(git ls-remote "$REPO_URL" refs/heads/dev | cut -f1)"
+          built="$(git ls-remote "$REPO_URL" refs/tags/nightly | cut -f1)"
+          build=true
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$sha" = "$built" ]; then
+            build=false
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
   nightly:
+    needs: check
+    if: needs.check.outputs.build == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ needs.check.outputs.sha }}
           fetch-depth: 0
 
       - uses: actions/setup-java@v6
@@ -65,14 +87,15 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.check.outputs.sha }}
         run: |
-          title="Nightly ${GITHUB_SHA::7}"
-          notes="Built from the dev branch at $GITHUB_SHA. It installs next to the normal app and may be broken."
+          title="Nightly ${SHA::7}"
+          notes="Built from the dev branch at $SHA. It installs next to the normal app and may be broken."
 
           if gh release view nightly > /dev/null 2>&1; then
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/nightly" -f sha="$GITHUB_SHA" -F force=true || true
             gh release upload nightly dist/*.apk --clobber
-            gh release edit nightly --title "$title" --notes "$notes" --target "$GITHUB_SHA" --prerelease --draft=false
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/nightly" -f sha="$SHA" -F force=true || true
+            gh release edit nightly --title "$title" --notes "$notes" --target "$SHA" --prerelease --draft=false
           else
-            gh release create nightly dist/*.apk --title "$title" --notes "$notes" --target "$GITHUB_SHA" --prerelease --latest=false
+            gh release create nightly dist/*.apk --title "$title" --notes "$notes" --target "$SHA" --prerelease --latest=false
           fi
