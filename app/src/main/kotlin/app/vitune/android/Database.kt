@@ -53,6 +53,10 @@ import app.vitune.android.models.Playlist
 import app.vitune.android.models.PlaylistPreview
 import app.vitune.android.models.PlaylistWithSongs
 import app.vitune.android.models.QueuedMediaItem
+import app.vitune.android.models.RecapAlbum
+import app.vitune.android.models.RecapArtist
+import app.vitune.android.models.RecapBucket
+import app.vitune.android.models.RecapSong
 import app.vitune.android.models.SearchQuery
 import app.vitune.android.models.Song
 import app.vitune.android.models.SongAlbumMap
@@ -683,6 +687,56 @@ interface DatabaseAccessor {
     @Transaction
     @Query("SELECT * FROM Event ORDER BY timestamp DESC")
     fun events(): Flow<List<EventWithSong>>
+
+    @Query(
+        """
+        SELECT Song.*, COUNT(*) AS plays, SUM(Event.playTime) AS playTime FROM Event
+        JOIN Song ON Song.id = Event.songId
+        WHERE Event.timestamp >= :start AND Event.timestamp < :end
+        AND Event.playTime >= :minimumPlayTime AND Song.blacklisted = 0
+        GROUP BY Song.id
+        ORDER BY plays DESC, playTime DESC
+        """
+    )
+    @RewriteQueriesToDropUnusedColumns
+    fun recapSongs(start: Long, end: Long, minimumPlayTime: Long = 30_000): List<RecapSong>
+
+    @Query(
+        """
+        SELECT strftime(:format, Event.timestamp / 1000, 'unixepoch', 'localtime') AS bucket,
+        SUM(Event.playTime) AS playTime FROM Event
+        JOIN Song ON Song.id = Event.songId
+        WHERE Event.timestamp >= :start AND Event.timestamp < :end AND Song.blacklisted = 0
+        GROUP BY bucket
+        ORDER BY bucket
+        """
+    )
+    fun recapBuckets(format: String, start: Long, end: Long): List<RecapBucket>
+
+    @Query(
+        """
+        SELECT SongArtistMap.songId AS songId, Artist.name AS name, Artist.thumbnailUrl AS thumbnailUrl
+        FROM SongArtistMap
+        JOIN Artist ON Artist.id = SongArtistMap.artistId
+        WHERE SongArtistMap.songId IN (
+            SELECT songId FROM Event WHERE timestamp >= :start AND timestamp < :end
+        )
+        """
+    )
+    fun recapArtists(start: Long, end: Long): List<RecapArtist>
+
+    @Query(
+        """
+        SELECT SongAlbumMap.songId AS songId, Album.id AS albumId, Album.year AS year
+        FROM SongAlbumMap
+        JOIN Album ON Album.id = SongAlbumMap.albumId
+        WHERE SongAlbumMap.songId IN (:songIds)
+        """
+    )
+    fun recapAlbums(songIds: List<String>): List<RecapAlbum>
+
+    @Query("UPDATE Album SET year = :year WHERE id = :albumId")
+    fun updateAlbumYear(albumId: String, year: String)
 
     @Query("SELECT COUNT (*) FROM Event")
     fun eventsCount(): Flow<Int>
