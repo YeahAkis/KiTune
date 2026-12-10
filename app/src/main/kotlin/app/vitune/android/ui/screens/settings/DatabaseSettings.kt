@@ -24,6 +24,7 @@ import app.vitune.android.service.PlayerService
 import app.vitune.android.service.PrecacheService
 import app.vitune.android.transaction
 import app.vitune.android.ui.screens.Route
+import app.vitune.android.ui.screens.recap.RecapSettingsGroup
 import app.vitune.android.utils.toast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -78,6 +79,8 @@ fun DatabaseSettings() = with(DataPreferences) {
     }
 
     SettingsCategoryScreen(title = stringResource(R.string.database)) {
+        RecapSettingsGroup()
+
         SettingsGroup(title = stringResource(R.string.cleanup)) {
             SwitchSettingsEntry(
                 title = stringResource(R.string.pause_playback_history),

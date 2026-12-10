@@ -447,6 +447,11 @@
     </plurals>
     <string name="extractor">Extractor</string>
     <string name="extractor_description">Currently: %1$s - leave at InnerTube if you don\'t know what you\'re doing</string>
+    <string name="recap">Recap</string>
+    <string name="recap_from">From</string>
+    <string name="recap_to">To</string>
+    <string name="recap_show">Show my recap</string>
+    <string name="recap_show_description">See what you listened to between those dates</string>
     <string name="format_recap_banner">Your %1$s recap</string>
     <string name="format_recap_banner_description">See what you listened to in %1$s</string>
     <string name="recap_loading">Digging through your music…</string>
