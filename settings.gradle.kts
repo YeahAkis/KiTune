@@ -8,7 +8,14 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven("https://jitpack.io")
+
+        exclusiveContent {
+            forRepository { maven("https://jitpack.io") }
+            filter {
+                includeGroupByRegex("com\\.github\\.TeamNewPipe.*")
+                includeGroup("com.github.KieronQuinn")
+            }
+        }
     }
 }
 
