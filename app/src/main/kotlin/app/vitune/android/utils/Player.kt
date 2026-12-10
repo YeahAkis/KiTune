@@ -116,12 +116,9 @@ fun Player.movePlaylistQueueItem(fromIndex: Int, toIndex: Int) {
     addMediaItem(to, item)
 }
 
-fun Player.removeCustomQueueItem(index: Int) {
-    removeMediaItem(customQueueStartIndex() + index)
-}
-
-fun Player.removePlaylistQueueItem(index: Int) {
-    removeMediaItem(playlistQueueStartIndex() + index)
+fun Player.removeQueueItem(uid: Any) {
+    val index = currentTimeline.windows.indexOfFirst { it.uid == uid }
+    if (index != -1) removeMediaItem(index)
 }
 
 fun Player.playAtIndex(index: Int) {

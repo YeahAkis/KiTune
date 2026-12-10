@@ -94,8 +94,7 @@ import app.vitune.android.utils.moveCustomQueueItem
 import app.vitune.android.utils.movePlaylistQueueItem
 import app.vitune.android.utils.onFirst
 import app.vitune.android.utils.playAtIndex
-import app.vitune.android.utils.removeCustomQueueItem
-import app.vitune.android.utils.removePlaylistQueueItem
+import app.vitune.android.utils.removeQueueItem
 import app.vitune.android.utils.semiBold
 import app.vitune.android.utils.shouldBePlaying
 import app.vitune.android.utils.shuffleCustomQueue
@@ -409,7 +408,7 @@ fun Queue(
                                         binder.player.playAtIndex(window.firstPeriodIndex)
                                     },
                                     onSwipeRemove = {
-                                        binder.player.removeCustomQueueItem(i)
+                                        binder.player.removeQueueItem(window.uid)
                                     },
                                     onMenu = {
                                         QueuedMediaItemMenu(
@@ -472,7 +471,7 @@ fun Queue(
                                         binder.player.playAtIndex(window.firstPeriodIndex)
                                     },
                                     onSwipeRemove = {
-                                        binder.player.removePlaylistQueueItem(i)
+                                        binder.player.removeQueueItem(window.uid)
                                     },
                                     onMenu = {
                                         BaseMediaItemMenu(
