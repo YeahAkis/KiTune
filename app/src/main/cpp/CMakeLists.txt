@@ -2,19 +2,17 @@ cmake_minimum_required(VERSION 3.10)
 project(quickjs-android LANGUAGES C)
 
 set(QUICKJS_VERSION 2025-09-13)
-set(QUICKJS_URL https://bellard.org/quickjs/quickjs-2025-09-13-2.tar.xz) # why is there a difference between the version and the version
+set(QUICKJS_URL https://bellard.org/quickjs/quickjs-2025-09-13-2.tar.xz)
 
 set(QUICKJS_CACHE_DIR ${CMAKE_SOURCE_DIR}/.quickjs_cache)
 file(MAKE_DIRECTORY ${QUICKJS_CACHE_DIR})
 
 set(QUICKJS_ZIP ${QUICKJS_CACHE_DIR}/quickjs-${QUICKJS_VERSION}.zip)
 
-if (NOT EXISTS ${QUICKJS_ZIP})
-    message(STATUS "Downloading QuickJS ${QUICKJS_VERSION} ...")
-    file(DOWNLOAD ${QUICKJS_URL} ${QUICKJS_ZIP} SHOW_PROGRESS)
-else ()
-    message(STATUS "Using cached QuickJS archive: ${QUICKJS_ZIP}")
-endif ()
+file(DOWNLOAD ${QUICKJS_URL} ${QUICKJS_ZIP}
+        EXPECTED_HASH SHA256=996c6b5018fc955ad4d06426d0e9cb713685a00c825aa5c0418bd53f7df8b0b4
+        SHOW_PROGRESS
+)
 
 set(SRC_EXTRACT_DIR ${CMAKE_BINARY_DIR}/quickjs-src)
 set(SRC_DIR ${SRC_EXTRACT_DIR}/quickjs-${QUICKJS_VERSION})
