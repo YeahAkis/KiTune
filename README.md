@@ -1,16 +1,21 @@
+<img src="./art/banner.svg" width="100%" alt="KiTune"/>
+
 <div align="center">
-    <img src="./art/icon.svg" width="128" height="128" alt="KiTune icon"/>
-    <h1>KiTune</h1>
-    <p>Music streaming for Android, using YouTube Music</p>
+    <p><b>Music streaming for Android, using YouTube Music. Now with a fox.</b></p>
+    <a href="https://github.com/YeahAkis/KiTune/releases"><img src="https://img.shields.io/badge/download-APK-F0762B?style=for-the-badge&labelColor=1D1B1A" alt="Download APK"/></a>
+    <a href="./LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-F7EFE4?style=for-the-badge&labelColor=1D1B1A" alt="GPL-3.0"/></a>
 </div>
 
-KiTune is my fork of [ViTune](https://github.com/bartoostveen/ViTune), which is itself a continuation of [ViMusic](https://github.com/vfsfitvnm/ViMusic). I keep it going and add the things I want.
+<br/>
 
 <p align="center">
-  <img src="./fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="30%" />
-  <img src="./fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="30%" />
-  <img src="./fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" width="30%" />
+  <img src="./fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="24%" alt="Quick picks"/>
+  <img src="./fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="24%" alt="Player"/>
+  <img src="./fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" width="24%" alt="Songs"/>
+  <img src="./fastlane/metadata/android/en-US/images/phoneScreenshots/4.png" width="24%" alt="Playlists"/>
 </p>
+
+KiTune is my fork of [ViTune](https://github.com/bartoostveen/ViTune), which is itself a continuation of [ViMusic](https://github.com/vfsfitvnm/ViMusic). I keep it going and add the things I want.
 
 ## What it does
 
