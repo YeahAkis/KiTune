@@ -69,6 +69,7 @@ import app.vitune.android.ui.components.themed.TextField
 import app.vitune.android.ui.items.SongItem
 import app.vitune.android.ui.modifiers.swipeToClose
 import app.vitune.android.ui.screens.Route
+import app.vitune.android.ui.screens.recap.RecapBanner
 import app.vitune.android.utils.asMediaItem
 import app.vitune.android.utils.center
 import app.vitune.android.utils.color
@@ -140,6 +141,7 @@ fun HomeSongs(
         }
     }
     var hidingSong: String? by rememberSaveable { mutableStateOf(null) }
+    val songsTitle = stringResource(R.string.songs)
 
     LaunchedEffect(sortBy, sortOrder, songProvider) {
         songProvider().collect { items = it.toPersistentList() }
@@ -226,6 +228,13 @@ fun HomeSongs(
 
                     HeaderSongSortBy(sortBy, setSortBy, sortOrder, setSortOrder)
                 }
+            }
+
+            if (title == songsTitle) item(
+                key = "recap",
+                contentType = 1
+            ) {
+                RecapBanner()
             }
 
             items(

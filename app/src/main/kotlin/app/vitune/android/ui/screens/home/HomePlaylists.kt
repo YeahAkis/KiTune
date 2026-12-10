@@ -48,6 +48,7 @@ import app.vitune.android.ui.components.themed.VerticalDivider
 import app.vitune.android.ui.items.PlaylistItem
 import app.vitune.android.ui.screens.Route
 import app.vitune.android.ui.screens.builtinplaylist.BuiltInPlaylistScreen
+import app.vitune.android.ui.screens.recap.RecapBanner
 import app.vitune.android.ui.screens.settings.SettingsEntryGroupText
 import app.vitune.android.ui.screens.settings.SettingsGroupSpacer
 import app.vitune.compose.persist.persist
@@ -175,6 +176,10 @@ fun HomePlaylists(
                         modifier = Modifier.graphicsLayer { rotationZ = sortOrderIconRotation }
                     )
                 }
+            }
+
+            item(key = "recap", contentType = 1, span = { GridItemSpan(maxLineSpan) }) {
+                RecapBanner()
             }
 
             // TODO: clean up (also in BuiltInPlaylistScreen): icon etc. could live in BuiltInPlaylist (cleans up duplicate code mess)

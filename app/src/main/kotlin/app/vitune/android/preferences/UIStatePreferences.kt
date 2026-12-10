@@ -18,6 +18,7 @@ object UIStatePreferences : GlobalPreferencesHolder() {
     var artistScreenTabIndex by artistScreenTabIndexProperty
 
     var playlistsAsGrid by boolean(true)
+    var dismissedRecapYear by int(0)
 
     private var visibleTabs by json(mapOf<String, List<String>>())
 

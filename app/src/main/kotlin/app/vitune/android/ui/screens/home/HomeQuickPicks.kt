@@ -58,6 +58,7 @@ import app.vitune.android.ui.items.PlaylistItemPlaceholder
 import app.vitune.android.ui.items.SongItem
 import app.vitune.android.ui.items.SongItemPlaceholder
 import app.vitune.android.ui.screens.Route
+import app.vitune.android.ui.screens.recap.RecapBanner
 import app.vitune.android.utils.asMediaItem
 import app.vitune.android.utils.center
 import app.vitune.android.utils.forcePlay
@@ -171,6 +172,8 @@ fun QuickPicks(
                 title = stringResource(R.string.quick_picks),
                 modifier = Modifier.padding(endPaddingValues)
             )
+
+            RecapBanner(modifier = Modifier.padding(endPaddingValues))
 
             relatedPageResult?.getOrNull()?.let { related ->
                 LazyHorizontalGrid(

@@ -447,6 +447,8 @@
     </plurals>
     <string name="extractor">Extractor</string>
     <string name="extractor_description">Currently: %1$s - leave at InnerTube if you don\'t know what you\'re doing</string>
+    <string name="format_recap_banner">Your %1$s recap</string>
+    <string name="format_recap_banner_description">See what you listened to in %1$s</string>
     <string name="recap_loading">Digging through your music…</string>
     <string name="recap_failed">Couldn\'t make your recap. Tap to go back.</string>
     <string name="recap_empty">Not enough listening in this time for a recap yet. Tap to go back.</string>
