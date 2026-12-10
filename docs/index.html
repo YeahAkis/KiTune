@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KiTune</title>
+  <meta name="description" content="Music streaming for Android, using YouTube Music. Now with a fox.">
+  <meta name="theme-color" content="#F0762B">
+  <link rel="icon" href="img/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="hero">
+    <nav class="wrap">
+      <a href="https://github.com/YeahAkis/KiTune">Source</a>
+      <a href="https://github.com/YeahAkis/KiTune/releases">Releases</a>
+    </nav>
+    <div class="wrap intro">
+      <div>
+        <h1>KiTune</h1>
+        <p>Music streaming for Android, using YouTube Music. Now with a fox.</p>
+        <a class="button" id="download" href="https://github.com/YeahAkis/KiTune/releases/latest">Download APK</a>
+        <p class="small">Free and open source. <a id="others" href="https://github.com/YeahAkis/KiTune/releases/latest">Other versions</a></p>
+      </div>
+      <img src="img/fox.svg" alt="A fox wearing headphones" width="408" height="374">
+    </div>
+  </header>
+
+  <main>
+    <section class="screens wrap">
+      <img src="img/screen-1.webp" alt="Quick picks screen">
+      <img src="img/screen-2.webp" alt="Player screen">
+      <img src="img/screen-3.webp" alt="Songs screen">
+      <img src="img/screen-4.webp" alt="Playlists screen">
+    </section>
+
+    <section class="wrap text">
+      <h2>What it does</h2>
+      <ul>
+        <li>Plays songs and videos from YouTube Music, also in the background</li>
+        <li>Caches songs for offline playback, and plays the music already on your phone</li>
+        <li>Synced and word-synced lyrics</li>
+        <li>Local playlists, with optional sync through Piped</li>
+        <li>Imports playlists from YouTube</li>
+        <li>Shows what you're listening to on Discord</li>
+        <li>Sleep timer, audio normalization and Android Auto</li>
+      </ul>
+    </section>
+
+    <section class="wrap text">
+      <h2>Coming from ViTune?</h2>
+      <p>KiTune installs as a separate app, so your stuff comes over with a backup.</p>
+      <ol>
+        <li>In ViTune, go to <b>Settings &gt; Database &gt; Backup</b></li>
+        <li>Install KiTune</li>
+        <li>In KiTune, go to <b>Settings &gt; Database &gt; Restore</b> and pick that file</li>
+        <li>Check it's all there, then uninstall ViTune</li>
+      </ol>
+      <p>Cached songs and settings don't carry over.</p>
+    </section>
+
+    <section class="wrap text why">
+      <img src="img/sad.svg" alt="A sad fox" width="120" height="120">
+      <div>
+        <h2>When something breaks</h2>
+        <p>YouTube changes things a lot. KiTune tries three different ways of getting a song before giving up, and if all of them fail, you get a sad fox and the actual reason.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    <p>I made this by forking <a href="https://github.com/bartoostveen/ViTune">ViTune</a>, which continues <a href="https://github.com/vfsfitvnm/ViMusic">ViMusic</a>. Licensed under the <a href="https://github.com/YeahAkis/KiTune/blob/master/LICENSE">GPL-3.0</a>.</p>
+    <p>Not affiliated with or endorsed by YouTube or Google.</p>
+  </footer>
+
+  <script>
+    fetch("https://api.github.com/repos/YeahAkis/KiTune/releases/latest")
+      .then(response => response.ok ? response.json() : Promise.reject())
+      .then(release => {
+        const apk = release.assets.find(asset => asset.name.endsWith("arm64-v8a.apk"));
+        if (!apk) return;
+        const button = document.getElementById("download");
+        button.href = apk.browser_download_url;
+        button.textContent = "Download " + release.tag_name.replace("v", "") + " (" + Math.round(apk.size / 1048576) + " MB)";
+      })
+      .catch(() => {});
+  </script>
+</body>
+</html>
