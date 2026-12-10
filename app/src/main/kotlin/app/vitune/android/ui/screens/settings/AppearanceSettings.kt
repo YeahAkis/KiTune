@@ -174,6 +174,13 @@ fun AppearanceSettings() = with(AppearancePreferences) {
                 )
             }
 
+            EnumValueSelectorSettingsEntry(
+                title = stringResource(R.string.queue_style),
+                selectedValue = PlayerPreferences.queueStyle,
+                onValueSelect = { PlayerPreferences.queueStyle = it },
+                valueText = { it.displayName() }
+            )
+
             SwitchSettingsEntry(
                 title = stringResource(R.string.swipe_to_remove_item),
                 text = stringResource(R.string.swipe_to_remove_item_description),

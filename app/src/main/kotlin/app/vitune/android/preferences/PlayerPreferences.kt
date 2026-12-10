@@ -46,6 +46,7 @@ object PlayerPreferences : GlobalPreferencesHolder() {
     var horizontalSwipeToRemoveItem by boolean(false)
 
     var playerLayout by enum(PlayerLayout.New)
+    var queueStyle by enum(QueueStyle.Sections)
     var seekBarStyle by enum(SeekBarStyle.Wavy)
     var wavySeekBarQuality by enum(WavySeekBarQuality.Great)
     var showLike by boolean(false)
@@ -70,6 +71,11 @@ object PlayerPreferences : GlobalPreferencesHolder() {
     enum class PlayerLayout(val displayName: @Composable () -> String) {
         Classic(displayName = { stringResource(R.string.classic_player_layout_name) }),
         New(displayName = { stringResource(R.string.new_player_layout_name) })
+    }
+
+    enum class QueueStyle(val displayName: @Composable () -> String) {
+        Sections(displayName = { stringResource(R.string.queue_style_sections) }),
+        Classic(displayName = { stringResource(R.string.queue_style_classic) })
     }
 
     enum class SeekBarStyle(val displayName: @Composable () -> String) {

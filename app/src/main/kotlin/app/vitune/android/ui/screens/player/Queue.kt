@@ -99,6 +99,7 @@ import app.vitune.android.utils.semiBold
 import app.vitune.android.utils.shouldBePlaying
 import app.vitune.android.utils.shuffleCustomQueue
 import app.vitune.android.utils.shufflePlaylistQueue
+import app.vitune.android.utils.shuffleQueue
 import app.vitune.android.utils.smoothScrollToTop
 import app.vitune.android.utils.windows
 import app.vitune.compose.persist.persist
@@ -171,7 +172,14 @@ fun Queue(
         }
     }
 
+    val isClassic = PlayerPreferences.queueStyle == PlayerPreferences.QueueStyle.Classic
+
     val lazyListState = rememberLazyListState()
+    val reorderingState = rememberReorderingState(
+        lazyListState = lazyListState,
+        key = windows,
+        onDragEnd = binder.player::moveMediaItem
+    )
     val customQueueReorderingState = rememberReorderingState(
         lazyListState = lazyListState,
         key = customQueueWindows,
@@ -311,7 +319,7 @@ fun Queue(
         }
 
         LaunchedEffect(Unit) {
-            lazyListState.scrollToItem(0)
+            lazyListState.scrollToItem(if (isClassic) mediaItemIndex.coerceAtLeast(0) else 0)
         }
 
         Column {
@@ -330,82 +338,32 @@ fun Queue(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.nestedScroll(scrollConnection)
                     ) {
-                        if (mediaItemIndex >= 0) {
-                            item(
-                                key = "current_header",
-                                contentType = { ContentType.Section }
-                            ) {
-                                QueueSectionHeader(
-                                    text = "Currently playing",
-                                    color = colorPalette.textDisabled,
-                                    style = typography.s.semiBold
-                                )
-                            }
-
-                            item(
-                                key = "current_item",
-                                contentType = { ContentType.Window }
-                            ) {
-                                windows.getOrNull(mediaItemIndex)?.let { window ->
-                                    QueueSongItem(
-                                        mediaItem = window.mediaItem,
-                                        isPlayingThisMediaItem = true,
-                                        shouldBePlaying = shouldBePlaying,
-                                        reorderingState = null,
-                                        onClick = null,
-                                        onSwipeRemove = null,
-                                        onMenu = {
-                                            QueuedMediaItemMenu(
-                                                mediaItem = window.mediaItem,
-                                                indexInQueue = null,
-                                                onDismiss = menuState::hide
-                                            )
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
-                        if (customQueueWindows.isNotEmpty()) {
-                            item(
-                                key = "custom_header",
-                                contentType = { ContentType.Section }
-                            ) {
-                                QueueSectionHeader(
-                                    text = "Next up",
-                                    color = colorPalette.textDisabled,
-                                    style = typography.s.semiBold,
-                                    onShuffle = {
-                                        customQueueReorderingState.coroutineScope.launch {
-                                            lazyListState.smoothScrollToTop()
-                                        }.invokeOnCompletion {
-                                            binder.player.shuffleCustomQueue()
-                                        }
-                                    }
-                                )
-                            }
-
+                        if (isClassic) {
                             itemsIndexed(
-                                items = customQueueWindows,
+                                items = windows,
                                 key = { _, window -> window.uid.hashCode() },
-                                contentType = { _, _ -> ContentType.CustomQueue }
+                                contentType = { _, _ -> ContentType.Window }
                             ) { i, window ->
-                                val itemModifier = Modifier
-                                    .animateItemPlacement(customQueueReorderingState)
-                                    .draggedItem(
-                                        reorderingState = customQueueReorderingState,
-                                        index = i
-                                    )
+                                val isPlayingThisMediaItem = mediaItemIndex == window.firstPeriodIndex
 
                                 QueueSongItem(
                                     mediaItem = window.mediaItem,
-                                    isPlayingThisMediaItem = mediaItemIndex == window.firstPeriodIndex,
+                                    isPlayingThisMediaItem = isPlayingThisMediaItem,
                                     shouldBePlaying = shouldBePlaying,
-                                    reorderingState = customQueueReorderingState,
-                                    modifier = itemModifier,
-                                    swipeKey = "custom_${window.uid.hashCode()}",
+                                    reorderingState = reorderingState,
+                                    modifier = Modifier
+                                        .animateItemPlacement(reorderingState)
+                                        .draggedItem(
+                                            reorderingState = reorderingState,
+                                            index = i
+                                        ),
+                                    swipeKey = "classic_${window.uid.hashCode()}",
                                     onClick = {
-                                        binder.player.playAtIndex(window.firstPeriodIndex)
+                                        when {
+                                            !isPlayingThisMediaItem -> binder.player.playAtIndex(window.firstPeriodIndex)
+                                            shouldBePlaying -> binder.player.pause()
+                                            else -> binder.player.play()
+                                        }
                                     },
                                     onSwipeRemove = {
                                         binder.player.removeQueueItem(window.uid)
@@ -413,94 +371,201 @@ fun Queue(
                                     onMenu = {
                                         QueuedMediaItemMenu(
                                             mediaItem = window.mediaItem,
-                                            indexInQueue = if (mediaItemIndex == window.firstPeriodIndex) null
+                                            indexInQueue = if (isPlayingThisMediaItem) null
                                             else window.firstPeriodIndex,
                                             onDismiss = menuState::hide
                                         )
                                     },
                                     onReorderHandle = {
                                         ReorderHandle(
+                                            reorderingState = reorderingState,
+                                            index = i
+                                        )
+                                    }
+                                )
+                            }
+
+                            item(
+                                key = "divider",
+                                contentType = { ContentType.Divider }
+                            ) {
+                                if (visibleSuggestions.isNotEmpty()) HorizontalDivider(
+                                    modifier = Modifier.padding(start = 28.dp + Dimensions.thumbnails.song)
+                                )
+                            }
+                        } else {
+                            if (mediaItemIndex >= 0) {
+                                item(
+                                    key = "current_header",
+                                    contentType = { ContentType.Section }
+                                ) {
+                                    QueueSectionHeader(
+                                        text = "Currently playing",
+                                        color = colorPalette.textDisabled,
+                                        style = typography.s.semiBold
+                                    )
+                                }
+
+                                item(
+                                    key = "current_item",
+                                    contentType = { ContentType.Window }
+                                ) {
+                                    windows.getOrNull(mediaItemIndex)?.let { window ->
+                                        QueueSongItem(
+                                            mediaItem = window.mediaItem,
+                                            isPlayingThisMediaItem = true,
+                                            shouldBePlaying = shouldBePlaying,
+                                            reorderingState = null,
+                                            onClick = null,
+                                            onSwipeRemove = null,
+                                            onMenu = {
+                                                QueuedMediaItemMenu(
+                                                    mediaItem = window.mediaItem,
+                                                    indexInQueue = null,
+                                                    onDismiss = menuState::hide
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (customQueueWindows.isNotEmpty()) {
+                                item(
+                                    key = "custom_header",
+                                    contentType = { ContentType.Section }
+                                ) {
+                                    QueueSectionHeader(
+                                        text = "Next up",
+                                        color = colorPalette.textDisabled,
+                                        style = typography.s.semiBold,
+                                        onShuffle = {
+                                            customQueueReorderingState.coroutineScope.launch {
+                                                lazyListState.smoothScrollToTop()
+                                            }.invokeOnCompletion {
+                                                binder.player.shuffleCustomQueue()
+                                            }
+                                        }
+                                    )
+                                }
+
+                                itemsIndexed(
+                                    items = customQueueWindows,
+                                    key = { _, window -> window.uid.hashCode() },
+                                    contentType = { _, _ -> ContentType.CustomQueue }
+                                ) { i, window ->
+                                    val itemModifier = Modifier
+                                        .animateItemPlacement(customQueueReorderingState)
+                                        .draggedItem(
                                             reorderingState = customQueueReorderingState,
                                             index = i
                                         )
-                                    }
-                                )
-                            }
-                        }
 
-                        if (playlistQueueWindows.isNotEmpty()) {
-                            item(
-                                key = "playlist_header",
-                                contentType = { ContentType.Section }
-                            ) {
-                                QueueSectionHeaderWithSubtitle(
-                                    title = "Next from",
-                                    subtitle = queueLabel,
-                                    color = colorPalette.textDisabled,
-                                    style = typography.s.semiBold,
-                                    onShuffle = {
-                                        playlistQueueReorderingState.coroutineScope.launch {
-                                            lazyListState.smoothScrollToTop()
-                                        }.invokeOnCompletion {
-                                            binder.player.shufflePlaylistQueue()
+                                    QueueSongItem(
+                                        mediaItem = window.mediaItem,
+                                        isPlayingThisMediaItem = mediaItemIndex == window.firstPeriodIndex,
+                                        shouldBePlaying = shouldBePlaying,
+                                        reorderingState = customQueueReorderingState,
+                                        modifier = itemModifier,
+                                        swipeKey = "custom_${window.uid.hashCode()}",
+                                        onClick = {
+                                            binder.player.playAtIndex(window.firstPeriodIndex)
+                                        },
+                                        onSwipeRemove = {
+                                            binder.player.removeQueueItem(window.uid)
+                                        },
+                                        onMenu = {
+                                            QueuedMediaItemMenu(
+                                                mediaItem = window.mediaItem,
+                                                indexInQueue = if (mediaItemIndex == window.firstPeriodIndex) null
+                                                else window.firstPeriodIndex,
+                                                onDismiss = menuState::hide
+                                            )
+                                        },
+                                        onReorderHandle = {
+                                            ReorderHandle(
+                                                reorderingState = customQueueReorderingState,
+                                                index = i
+                                            )
                                         }
-                                    }
-                                )
+                                    )
+                                }
                             }
 
-                            itemsIndexed(
-                                items = playlistQueueWindows,
-                                key = { _, window -> window.uid.hashCode() },
-                                contentType = { _, _ -> ContentType.PlaylistQueue }
-                            ) { i, window ->
-                                val itemModifier = Modifier
-                                    .animateItemPlacement(playlistQueueReorderingState)
-                                    .draggedItem(
-                                        reorderingState = playlistQueueReorderingState,
-                                        index = i
+                            if (playlistQueueWindows.isNotEmpty()) {
+                                item(
+                                    key = "playlist_header",
+                                    contentType = { ContentType.Section }
+                                ) {
+                                    QueueSectionHeaderWithSubtitle(
+                                        title = "Next from",
+                                        subtitle = queueLabel,
+                                        color = colorPalette.textDisabled,
+                                        style = typography.s.semiBold,
+                                        onShuffle = {
+                                            playlistQueueReorderingState.coroutineScope.launch {
+                                                lazyListState.smoothScrollToTop()
+                                            }.invokeOnCompletion {
+                                                binder.player.shufflePlaylistQueue()
+                                            }
+                                        }
                                     )
+                                }
 
-                                QueueSongItem(
-                                    mediaItem = window.mediaItem,
-                                    isPlayingThisMediaItem = mediaItemIndex == window.firstPeriodIndex,
-                                    shouldBePlaying = shouldBePlaying,
-                                    reorderingState = playlistQueueReorderingState,
-                                    modifier = itemModifier,
-                                    swipeKey = "playlist_${window.uid.hashCode()}",
-                                    onClick = {
-                                        binder.player.playAtIndex(window.firstPeriodIndex)
-                                    },
-                                    onSwipeRemove = {
-                                        binder.player.removeQueueItem(window.uid)
-                                    },
-                                    onMenu = {
-                                        BaseMediaItemMenu(
-                                            onDismiss = { menuState.hide() },
-                                            mediaItem = window.mediaItem,
-                                            onEnqueue = { binder.player.enqueue(window.mediaItem) },
-                                            onPlayNext = { binder.player.addNext(window.mediaItem) }
-                                        )
-                                    },
-                                    onReorderHandle = {
-                                        ReorderHandle(
+                                itemsIndexed(
+                                    items = playlistQueueWindows,
+                                    key = { _, window -> window.uid.hashCode() },
+                                    contentType = { _, _ -> ContentType.PlaylistQueue }
+                                ) { i, window ->
+                                    val itemModifier = Modifier
+                                        .animateItemPlacement(playlistQueueReorderingState)
+                                        .draggedItem(
                                             reorderingState = playlistQueueReorderingState,
                                             index = i
                                         )
-                                    }
-                                )
-                            }
-                        }
 
-                        if (visibleSuggestions.isNotEmpty()) {
-                            item(
-                                key = "suggestions_header",
-                                contentType = { ContentType.Section }
-                            ) {
-                                QueueSectionHeader(
-                                    text = "Suggestions",
-                                    color = colorPalette.textDisabled,
-                                    style = typography.s.semiBold
-                                )
+                                    QueueSongItem(
+                                        mediaItem = window.mediaItem,
+                                        isPlayingThisMediaItem = mediaItemIndex == window.firstPeriodIndex,
+                                        shouldBePlaying = shouldBePlaying,
+                                        reorderingState = playlistQueueReorderingState,
+                                        modifier = itemModifier,
+                                        swipeKey = "playlist_${window.uid.hashCode()}",
+                                        onClick = {
+                                            binder.player.playAtIndex(window.firstPeriodIndex)
+                                        },
+                                        onSwipeRemove = {
+                                            binder.player.removeQueueItem(window.uid)
+                                        },
+                                        onMenu = {
+                                            BaseMediaItemMenu(
+                                                onDismiss = { menuState.hide() },
+                                                mediaItem = window.mediaItem,
+                                                onEnqueue = { binder.player.enqueue(window.mediaItem) },
+                                                onPlayNext = { binder.player.addNext(window.mediaItem) }
+                                            )
+                                        },
+                                        onReorderHandle = {
+                                            ReorderHandle(
+                                                reorderingState = playlistQueueReorderingState,
+                                                index = i
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+
+                            if (visibleSuggestions.isNotEmpty()) {
+                                item(
+                                    key = "suggestions_header",
+                                    contentType = { ContentType.Section }
+                                ) {
+                                    QueueSectionHeader(
+                                        text = "Suggestions",
+                                        color = colorPalette.textDisabled,
+                                        style = typography.s.semiBold
+                                    )
+                                }
                             }
                         }
 
@@ -569,7 +634,19 @@ fun Queue(
                     }
                 }
 
-                FloatingActionsContainerWithScrollToTop(
+                if (isClassic) FloatingActionsContainerWithScrollToTop(
+                    lazyListState = lazyListState,
+                    icon = R.drawable.shuffle,
+                    visible = !reorderingState.isDragging,
+                    insets = windowInsets.only(WindowInsetsSides.Horizontal),
+                    onClick = {
+                        reorderingState.coroutineScope.launch {
+                            lazyListState.smoothScrollToTop()
+                        }.invokeOnCompletion {
+                            binder.player.shuffleQueue()
+                        }
+                    }
+                ) else FloatingActionsContainerWithScrollToTop(
                     lazyListState = lazyListState,
                     insets = windowInsets.only(WindowInsetsSides.Horizontal)
                 )

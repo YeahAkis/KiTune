@@ -7,6 +7,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import app.vitune.android.preferences.AppearancePreferences
+import app.vitune.android.preferences.PlayerPreferences
 import app.vitune.core.ui.utils.songBundle
 import kotlin.time.Duration
 
@@ -126,6 +127,22 @@ fun Player.playAtIndex(index: Int) {
     playWhenReady = true
 }
 
+private val isClassicQueue
+    get() = PlayerPreferences.queueStyle == PlayerPreferences.QueueStyle.Classic
+
+fun Player.shuffleQueue() {
+    val mediaItems = currentTimeline.mediaItems
+        .toMutableList()
+        .apply { removeAt(currentMediaItemIndex) }
+
+    if (currentMediaItemIndex > 0) removeMediaItems(0, currentMediaItemIndex)
+    if (currentMediaItemIndex < mediaItemCount - 1) {
+        removeMediaItems(currentMediaItemIndex + 1, mediaItemCount)
+    }
+
+    addMediaItems(mediaItems.shuffled())
+}
+
 fun Player.shuffleCustomQueue() {
     val startIndex = customQueueStartIndex()
     val count = customQueueCount()
@@ -228,19 +245,21 @@ fun Player.addNext(mediaItem: MediaItem) {
     }
 }
 
+private fun Player.enqueueIndex() =
+    if (isClassicQueue) mediaItemCount else customQueueStartIndex() + customQueueCount()
+
+private fun MediaItem.asEnqueued() = if (isClassicQueue) this else withCustomQueueTag()
+
 fun Player.enqueue(mediaItem: MediaItem) {
     when (playbackState) {
-        Player.STATE_IDLE, Player.STATE_ENDED -> forcePlay(mediaItem.withCustomQueueTag())
-        else -> addMediaItem(customQueueStartIndex() + customQueueCount(), mediaItem.withCustomQueueTag())
+        Player.STATE_IDLE, Player.STATE_ENDED -> forcePlay(mediaItem.asEnqueued())
+        else -> addMediaItem(enqueueIndex(), mediaItem.asEnqueued())
     }
 }
 
 fun Player.enqueue(mediaItems: List<MediaItem>) = when (playbackState) {
-    Player.STATE_IDLE, Player.STATE_ENDED -> forcePlayFromBeginning(mediaItems.map(MediaItem::withCustomQueueTag))
-    else -> addMediaItems(
-        customQueueStartIndex() + customQueueCount(),
-        mediaItems.map(MediaItem::withCustomQueueTag)
-    )
+    Player.STATE_IDLE, Player.STATE_ENDED -> forcePlayFromBeginning(mediaItems.map { it.asEnqueued() })
+    else -> addMediaItems(enqueueIndex(), mediaItems.map { it.asEnqueued() })
 }
 
 fun Player.findNextMediaItemById(mediaId: String): MediaItem? = runCatching {
