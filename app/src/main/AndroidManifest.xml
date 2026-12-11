@@ -212,11 +212,6 @@
         </service>
 
         <receiver
-            android:name=".service.PlayerService$NotificationActionReceiver"
-            android:exported="true"
-            tools:ignore="ExportedReceiver,Instantiatable" />
-
-        <receiver
             android:name="androidx.media3.session.MediaButtonReceiver"
             android:exported="true">
 
