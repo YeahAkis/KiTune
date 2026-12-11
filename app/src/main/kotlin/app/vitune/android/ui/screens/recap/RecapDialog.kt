@@ -1,5 +1,6 @@
 package app.vitune.android.ui.screens.recap
 
+import android.util.Log
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -75,7 +76,7 @@ fun RecapDialog(
                 music = binder?.let { RecapMusic(context, it.cache, songs) }
                 Slide.Intro.song(recap, revealed = false)?.let { music?.awaitReady(it) }
             }
-        }.onFailure { it.printStackTrace() }
+        }.onFailure { Log.e("Recap", "Couldn't load the recap", it) }
     }
 
     DisposableEffect(range) {

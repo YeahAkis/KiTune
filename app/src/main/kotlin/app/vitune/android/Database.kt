@@ -724,11 +724,14 @@ interface DatabaseAccessor {
         FROM SongArtistMap
         JOIN Artist ON Artist.id = SongArtistMap.artistId
         WHERE SongArtistMap.songId IN (
-            SELECT songId FROM Event WHERE timestamp >= :start AND timestamp < :end
+            SELECT Event.songId FROM Event
+            JOIN Song ON Song.id = Event.songId
+            WHERE Event.timestamp >= :start AND Event.timestamp < :end
+            AND Event.playTime >= :minimumPlayTime AND Song.blacklisted = 0
         )
         """
     )
-    fun recapArtists(start: Long, end: Long): List<RecapArtist>
+    fun recapArtists(start: Long, end: Long, minimumPlayTime: Long = 30_000): List<RecapArtist>
 
     @Query(
         """

@@ -125,7 +125,7 @@ suspend fun loadRecap(range: RecapRange): Recap? = withContext(Dispatchers.IO) {
             .recapBuckets("%Y-%m-%d", start, end)
             .maxByOrNull { it.playTime }
             ?.let { LocalDate.parse(it.bucket) to it.playTime / 60_000 },
-        musicAge = guessMusicAge(songs.take(AGE_SAMPLE_SIZE))
+        musicAge = guessMusicAge(songs.take(AGE_SAMPLE_SIZE), range.to.year)
     )
 }
 
@@ -135,7 +135,7 @@ private fun String?.splitArtists(): List<String> {
     return if (", " in text) text.split(", ", " & ").filter { it.isNotBlank() } else listOf(text)
 }
 
-private suspend fun guessMusicAge(songs: List<RecapSong>): MusicAge? {
+private suspend fun guessMusicAge(songs: List<RecapSong>, recapYear: Int): MusicAge? {
     val albums = Database.recapAlbums(songs.map { it.song.id }).associateBy { it.songId }
     val years = mutableMapOf<String, Int>()
 
@@ -187,7 +187,7 @@ private suspend fun guessMusicAge(songs: List<RecapSong>): MusicAge? {
     }.first
 
     return MusicAge(
-        age = LocalDate.now().year - median + FORMATIVE_AGE,
+        age = recapYear - median + FORMATIVE_AGE,
         year = median
     )
 }
