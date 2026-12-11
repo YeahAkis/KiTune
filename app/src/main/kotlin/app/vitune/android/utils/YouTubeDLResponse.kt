@@ -10,6 +10,8 @@ data class YouTubeDLResponse(
     @SerialName("format_id")
     val formatId: String? = null,
     val url: String? = null,
+    @SerialName("user_agent")
+    val userAgent: String? = null,
     val formats: List<Format>? = null,
     @SerialName("filesize")
     val fileSize: Long
@@ -27,6 +29,8 @@ data class YouTubeDLResponse(
         @SerialName("format_id")
         val formatId: String,
         val url: String? = null,
+        @SerialName("user_agent")
+        val userAgent: String? = null,
         val abr: Double? = null,
         @SerialName("filesize")
         val fileSize: Long? = null

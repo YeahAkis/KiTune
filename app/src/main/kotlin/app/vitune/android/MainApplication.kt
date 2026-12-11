@@ -601,11 +601,9 @@ object Dependencies {
         .toString()
 
     fun upgradeYoutubeDl(packageName: String = "yt-dlp"): Boolean {
-        val success = runCatching { module.callAttr("upgrade", packageName) }
-            .also { it.exceptionOrNull()?.printStackTrace() }
+        return runCatching { module.callAttr("upgrade", packageName) }
+            .onFailure { Log.e("Python", "Upgrading $packageName failed", it) }
             .isSuccess
-        if (!success) Log.e("Python", "Upgrading $packageName resulted in non-zero exit code!")
-        return success
     }
 
     val credentialManager by lazy { CredentialManager.create(application) }

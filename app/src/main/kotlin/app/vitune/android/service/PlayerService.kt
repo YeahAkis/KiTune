@@ -147,7 +147,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -1812,6 +1814,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         private fun resolutionMutexFor(mediaId: String): Mutex =
             resolutionMutexes.getOrPut(mediaId) { Mutex() }
 
+        private val ytDlpScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
         private val INNERTUBE_RESOLVE_TIMEOUT = 5_000L.milliseconds
         private val NEWPIPE_RESOLVE_TIMEOUT = 8_000L.milliseconds
         private val YTDLP_RESOLVE_TIMEOUT = 15_000L.milliseconds
@@ -1903,11 +1907,10 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         }
 
         private suspend fun viaYtDlp(mediaId: String, itags: List<Int>): ResolvedStream {
-            val info = withTimeout(YTDLP_RESOLVE_TIMEOUT) {
-                withContext(Dispatchers.IO) {
-                    YouTubeDLResponse.fromString(Dependencies.runDownload(mediaId))
-                }
+            val download = ytDlpScope.async {
+                YouTubeDLResponse.fromString(Dependencies.runDownload(mediaId))
             }
+            val info = withTimeout(YTDLP_RESOLVE_TIMEOUT) { download.await() }
             if (info.id != mediaId) throw videoIdMismatch(info.id)
             val preferred = itags.firstNotNullOfOrNull { itag ->
                 info.formats?.firstOrNull { it.formatId == itag.toString() && it.url != null }
@@ -1923,7 +1926,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 bitrate = format?.abr?.let { it * 1000 }?.toLong(),
                 mimeType = null,
                 lastModified = null,
-                userAgent = null,
+                userAgent = if (preferred == null) info.userAgent else preferred.userAgent,
                 loudnessDb = null,
                 approxDurationMs = null
             )
