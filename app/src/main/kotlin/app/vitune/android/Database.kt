@@ -1,6 +1,7 @@
 package app.vitune.android
 
 import android.content.ContentValues
+import android.content.Context
 import android.database.SQLException
 import android.database.sqlite.SQLiteDatabase.CONFLICT_IGNORE
 import android.os.Parcel
@@ -79,25 +80,29 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 
+const val DATABASE_NAME = "data.db"
+
+fun databaseBuilder(context: Context, name: String) = Room
+    .databaseBuilder(
+        context = context,
+        klass = DatabaseInitializer::class.java,
+        name = name
+    )
+    .addMigrations(
+        From8To9Migration(),
+        From10To11Migration(),
+        From14To15Migration(),
+        From22To23Migration(),
+        From23To24Migration(),
+    )
+
 object DatabaseDependency {
     private var _instance by mutableStateOf(buildDatabase())
     private val mutex = Mutex()
     val instance get() = _instance
 
-    private fun buildDatabase() = Room
-        .databaseBuilder(
-            context = Dependencies.application.applicationContext,
-            klass = DatabaseInitializer::class.java,
-            name = "data.db"
-        )
-        .addMigrations(
-            From8To9Migration(),
-            From10To11Migration(),
-            From14To15Migration(),
-            From22To23Migration(),
-            From23To24Migration(),
-        )
-        .build()
+    private fun buildDatabase() =
+        databaseBuilder(Dependencies.application.applicationContext, DATABASE_NAME).build()
 
     // Unfortunately, this HAS to block with the current architecture
     fun reload() = runBlocking {
@@ -938,11 +943,8 @@ abstract class DatabaseInitializer protected constructor() : RoomDatabase() {
                     db.insert("Album", CONFLICT_IGNORE, albumValues)
 
                     db.execSQL(
-                        "UPDATE Song SET albumId = '${cursor.getString(0)}' WHERE albumId = ${
-                            cursor.getLong(
-                                2
-                            )
-                        }"
+                        "UPDATE Song SET albumId = ? WHERE albumId = ?",
+                        arrayOf(cursor.getString(0), cursor.getLong(2))
                     )
                 }
             }
@@ -985,9 +987,8 @@ abstract class DatabaseInitializer protected constructor() : RoomDatabase() {
                     db.insert("Artist", CONFLICT_IGNORE, artistValues)
 
                     db.execSQL(
-                        "UPDATE SongWithAuthors SET authorInfoId = '${cursor.getString(0)}' WHERE authorInfoId = ${
-                            cursor.getLong(2)
-                        }"
+                        "UPDATE SongWithAuthors SET authorInfoId = ? WHERE authorInfoId = ?",
+                        arrayOf(cursor.getString(0), cursor.getLong(2))
                     )
                 }
             }

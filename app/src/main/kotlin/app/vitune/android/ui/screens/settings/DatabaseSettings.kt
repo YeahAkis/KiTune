@@ -57,7 +57,9 @@ fun DatabaseSettings() = with(DataPreferences) {
             Database.checkpoint()
 
             context.applicationContext.contentResolver.openOutputStream(uri)?.use { output ->
-                FileInputStream(Database.internal.path).use { input -> input.copyTo(output) }
+                Database.internal.runInTransaction {
+                    FileInputStream(Database.internal.path).use { input -> input.copyTo(output) }
+                }
             }
         }
     }

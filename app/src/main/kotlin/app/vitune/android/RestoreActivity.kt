@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
+import androidx.room.RoomDatabase
 import app.vitune.android.ui.components.HappyFox
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -50,7 +51,6 @@ import java.io.FileOutputStream
 
 private const val TAG = "Restore"
 private const val EXTRA_PROCESS_ID = "process_id"
-private const val DATABASE_NAME = "data.db"
 private const val MINIMUM_DURATION_MS = 3_200L
 private val Charcoal = Color(0xFF1D1B1A)
 private val Cream = Color(0xFFF7EFE4)
@@ -94,9 +94,7 @@ class RestoreActivity : ComponentActivity() {
                 }
             } ?: error("Could not open backup file")
 
-            SQLiteDatabase.openDatabase(temp.path, null, SQLiteDatabase.OPEN_READWRITE).use { backup ->
-                backup.rawQuery("SELECT id FROM Song LIMIT 1", null).use { it.moveToFirst() }
-            }
+            verify(temp)
 
             if (processId > 0) Process.killProcess(processId)
 
@@ -105,6 +103,25 @@ class RestoreActivity : ComponentActivity() {
             if (!temp.renameTo(database)) error("Could not move restored database into place")
         } finally {
             SQLiteDatabase.deleteDatabase(temp)
+        }
+    }
+
+    private fun verify(file: File) {
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { backup ->
+            backup.rawQuery("PRAGMA quick_check", null).use {
+                check(it.moveToFirst() && it.getString(0) == "ok") { "The backup is corrupt" }
+            }
+            backup.rawQuery("SELECT id FROM Song LIMIT 1", null).use { it.moveToFirst() }
+        }
+
+        val room = databaseBuilder(applicationContext, file.name)
+            .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
+            .build()
+
+        try {
+            room.openHelper.writableDatabase
+        } finally {
+            room.close()
         }
     }
 
