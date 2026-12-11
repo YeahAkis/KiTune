@@ -28,12 +28,12 @@ import app.vitune.android.utils.intent
 import app.vitune.core.data.utils.CallValidator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.cancellable
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.util.stream.IntStream
 import android.media.MediaDescription as BrowserMediaDescription
@@ -50,6 +50,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
     }
 
     override fun onDestroy() {
+        coroutineScope.cancel()
         if (bound) unbindService(this)
         super.onDestroy()
     }
@@ -78,50 +79,54 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
     override fun onLoadChildren(
         parentId: String,
         result: Result<MutableList<BrowserMediaItem>>
-    ) = runBlocking(Dispatchers.IO) {
-        result.sendResult(
-            when (MediaId(parentId)) {
-                MediaId.ROOT -> mutableListOf(
-                    songsBrowserMediaItem,
-                    playlistsBrowserMediaItem,
-                    albumsBrowserMediaItem
-                )
-
-                MediaId.SONGS ->
-                    Database
-                        .songsByPlayTimeDesc(limit = 30)
-                        .first()
-                        .also { lastSongs = it }
-                        .map { it.asBrowserMediaItem }
-                        .toMutableList()
-                        .apply {
-                            if (isNotEmpty()) add(0, shuffleBrowserMediaItem)
-                        }
-
-                MediaId.PLAYLISTS ->
-                    Database
-                        .playlistPreviewsByDateAddedDesc()
-                        .first()
-                        .map { it.asBrowserMediaItem }
-                        .toMutableList()
-                        .apply {
-                            add(0, favoritesBrowserMediaItem)
-                            add(1, offlineBrowserMediaItem)
-                            add(2, topBrowserMediaItem)
-                            add(3, localBrowserMediaItem)
-                        }
-
-                MediaId.ALBUMS ->
-                    Database
-                        .albumsByRowIdDesc()
-                        .first()
-                        .map { it.asBrowserMediaItem }
-                        .toMutableList()
-
-                else -> mutableListOf()
-            }
-        )
+    ) {
+        result.detach()
+        coroutineScope.launch {
+            result.sendResult(loadChildren(parentId))
+        }
     }
+
+    private suspend fun loadChildren(parentId: String): MutableList<BrowserMediaItem> =
+        when (MediaId(parentId)) {
+            MediaId.ROOT -> mutableListOf(
+                songsBrowserMediaItem,
+                playlistsBrowserMediaItem,
+                albumsBrowserMediaItem
+            )
+
+            MediaId.SONGS ->
+                Database
+                    .songsByPlayTimeDesc(limit = 30)
+                    .first()
+                    .also { lastSongs = it }
+                    .map { it.asBrowserMediaItem }
+                    .toMutableList()
+                    .apply {
+                        if (isNotEmpty()) add(0, shuffleBrowserMediaItem)
+                    }
+
+            MediaId.PLAYLISTS ->
+                Database
+                    .playlistPreviewsByDateAddedDesc()
+                    .first()
+                    .map { it.asBrowserMediaItem }
+                    .toMutableList()
+                    .apply {
+                        add(0, favoritesBrowserMediaItem)
+                        add(1, offlineBrowserMediaItem)
+                        add(2, topBrowserMediaItem)
+                        add(3, localBrowserMediaItem)
+                    }
+
+            MediaId.ALBUMS ->
+                Database
+                    .albumsByRowIdDesc()
+                    .first()
+                    .map { it.asBrowserMediaItem }
+                    .toMutableList()
+
+            else -> mutableListOf()
+        }
 
     private fun uriFor(@DrawableRes id: Int) = Uri.Builder()
         .scheme(ContentResolver.SCHEME_ANDROID_RESOURCE)
