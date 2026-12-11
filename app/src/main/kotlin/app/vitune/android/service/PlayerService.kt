@@ -153,6 +153,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -1842,7 +1843,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         private suspend fun viaInnertube(mediaId: String, itags: List<Int>): ResolvedStream {
             val response = withTimeout(INNERTUBE_RESOLVE_TIMEOUT) {
                 Innertube.player(PlayerBody(videoId = mediaId))
-            }?.getOrThrow() ?: throw CancellationException("InnerTube request was cancelled")
+            }?.getOrThrow() ?: error("InnerTube request was cancelled")
 
             val status = response.playabilityStatus?.status
             if (status != "OK") {
@@ -1947,6 +1948,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             val attempts = mutableListOf<ExtractorAttempt>()
             extractors.forEach { (name, extractor) ->
                 runCatching { return extractor(mediaId, itags) }.onFailure {
+                    currentCoroutineContext().ensureActive()
                     Log.w(TAG, "$mediaId: $name failed, ${it.summary}")
                     attempts += ExtractorAttempt(name, it)
                 }
