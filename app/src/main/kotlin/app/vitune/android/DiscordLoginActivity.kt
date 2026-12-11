@@ -9,6 +9,7 @@ import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
+import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
@@ -36,7 +37,7 @@ class DiscordLoginActivity : ComponentActivity() {
                     request.url.scheme?.startsWith("http") != true
 
                 override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
-                    if (done || url == null) return
+                    if (done || url == null || url.toUri().host != LOGIN_HOST) return
                     if (!url.contains("/channels/") && !url.endsWith("/app")) return
 
                     view.evaluateJavascript(TOKEN_SCRIPT) { result ->
@@ -88,7 +89,8 @@ class DiscordLoginActivity : ComponentActivity() {
     }
 
     private companion object {
-        const val LOGIN_URL = "https://discord.com/login"
+        const val LOGIN_HOST = "discord.com"
+        const val LOGIN_URL = "https://$LOGIN_HOST/login"
         const val TOKEN_SCRIPT =
             "(function(){var f=document.createElement('iframe');document.body.appendChild(f);" +
                 "var t=f.contentWindow.localStorage.token;f.remove();return t||null;})()"

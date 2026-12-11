@@ -37,6 +37,15 @@ internal data class Identify(
 }
 
 @Serializable
+internal data class Resume(
+    val token: String,
+    @SerialName("session_id")
+    val sessionId: String,
+    @SerialName("seq")
+    val sequence: Int
+)
+
+@Serializable
 internal data class ExternalAssetsBody(val urls: List<String>)
 
 @Serializable

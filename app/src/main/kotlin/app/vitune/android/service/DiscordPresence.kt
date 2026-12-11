@@ -1,5 +1,6 @@
 package app.vitune.android.service
 
+import android.util.Log
 import android.util.LruCache
 import androidx.media3.common.MediaItem
 import app.vitune.android.preferences.DiscordPreferences
@@ -130,7 +131,8 @@ class DiscordPresence(
         return DiscordGateway(
             token = token,
             scope = scope,
-            onAuthFailed = { DiscordPreferences.token = "" }
+            onAuthFailed = { DiscordPreferences.token = "" },
+            onError = { Log.w(TAG, "Discord connection dropped", it) }
         ).also {
             gateway = it
             gatewayToken = token
@@ -178,7 +180,7 @@ class DiscordPresence(
         images[sized]?.let { return it }
 
         return Discord.externalImage(token = token, applicationId = APPLICATION_ID, url = sized)
-            ?.onFailure { it.printStackTrace() }
+            ?.onFailure { Log.w(TAG, "Couldn't upload the artwork", it) }
             ?.getOrNull()
             ?.also { images.put(sized, it) }
     }
@@ -193,6 +195,7 @@ class DiscordPresence(
     }
 
     private companion object {
+        const val TAG = "DiscordPresence"
         const val APP_NAME = "KiTune"
         const val APPLICATION_ID = "1563910077906165760"
 

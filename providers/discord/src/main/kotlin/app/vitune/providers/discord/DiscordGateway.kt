@@ -4,8 +4,10 @@ import app.vitune.providers.discord.models.Activity
 import app.vitune.providers.discord.models.GatewayPayload
 import app.vitune.providers.discord.models.Identify
 import app.vitune.providers.discord.models.Presence
+import app.vitune.providers.discord.models.Resume
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.webSocket
+import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
 import io.ktor.websocket.close
 import io.ktor.websocket.readBytes
@@ -23,6 +25,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -38,13 +42,19 @@ import kotlin.time.Duration.Companion.seconds
 class DiscordGateway(
     private val token: String,
     private val scope: CoroutineScope,
-    private val onAuthFailed: () -> Unit
+    private val onAuthFailed: () -> Unit,
+    private val onError: (Throwable) -> Unit
 ) {
     private val activity = MutableStateFlow<Activity?>(null)
     private var job: Job? = null
 
     @Volatile
     private var session: DefaultClientWebSocketSession? = null
+
+    private val sequence = AtomicInteger(-1)
+    private var resumable: Resumable? = null
+    private var resumeAttempts = 0
+    private var sent: Activity? = null
 
     val isRunning get() = job?.isActive == true
 
@@ -78,7 +88,7 @@ class DiscordGateway(
                 onAuthFailed()
                 return
             }
-            result.exceptionOrNull()?.printStackTrace()
+            result.exceptionOrNull()?.let(onError)
 
             delay(backoff)
             backoff = (backoff * 2).coerceAtMost(MAX_BACKOFF)
@@ -87,8 +97,10 @@ class DiscordGateway(
 
     private suspend fun session(onReady: () -> Unit): SessionEnd = coroutineScope {
         var end = SessionEnd.Reconnect
+        if (resumable != null && ++resumeAttempts > MAX_RESUME_ATTEMPTS) forgetSession()
+        val url = resumable?.url?.let { "${it.trimEnd('/')}/$GATEWAY_QUERY" } ?: GATEWAY_URL
 
-        Discord.httpClient.webSocket(GATEWAY_URL) {
+        Discord.httpClient.webSocket(url) {
             session = this
             val stream = ZlibStream()
             val connection = Connection(socket = this, scope = this@coroutineScope, onReady = onReady)
@@ -99,8 +111,11 @@ class DiscordGateway(
                     if (text != null && !connection.handle(Discord.json.decodeFromString(text))) break
                 }
 
-                if (connection.reconnectRequested) close()
-                else if (closeReason.await()?.code in AUTH_FAILED_CODES) end = SessionEnd.AuthFailed
+                if (connection.reconnectRequested) close(CloseReason(RECONNECT_CODE, "Reconnecting"))
+                else when (closeReason.await()?.code) {
+                    in AUTH_FAILED_CODES -> end = SessionEnd.AuthFailed
+                    in SESSION_LOST_CODES -> forgetSession()
+                }
             } finally {
                 session = null
                 connection.cancel()
@@ -111,16 +126,20 @@ class DiscordGateway(
         end
     }
 
+    private fun forgetSession() {
+        resumable = null
+        resumeAttempts = 0
+        sequence.set(-1)
+    }
+
     private inner class Connection(
         private val socket: DefaultClientWebSocketSession,
         private val scope: CoroutineScope,
         private val onReady: () -> Unit
     ) {
-        private val sequence = AtomicInteger(-1)
         private val acked = AtomicBoolean(true)
         private var heartbeat: Job? = null
         private var presence: Job? = null
-        private var identified: Activity? = null
 
         var reconnectRequested = false
             private set
@@ -132,8 +151,9 @@ class DiscordGateway(
                 OP_HELLO -> hello(payload)
                 OP_HEARTBEAT -> socket.sendHeartbeat(sequence.get())
                 OP_HEARTBEAT_ACK -> acked.set(true)
-                OP_DISPATCH -> if (payload.t == "READY") ready()
-                OP_RECONNECT, OP_INVALID_SESSION -> reconnectRequested = true
+                OP_DISPATCH -> dispatch(payload)
+                OP_RECONNECT -> reconnectRequested = true
+                OP_INVALID_SESSION -> invalidSession(payload)
             }
 
             return !reconnectRequested
@@ -142,6 +162,25 @@ class DiscordGateway(
         fun cancel() {
             heartbeat?.cancel()
             presence?.cancel()
+        }
+
+        private fun dispatch(payload: GatewayPayload) {
+            when (payload.t) {
+                "READY" -> {
+                    val data = payload.d?.jsonObject
+                    val id = data?.get("session_id")?.jsonPrimitive?.contentOrNull
+                    val url = data?.get("resume_gateway_url")?.jsonPrimitive?.contentOrNull
+                    resumable = if (id != null && url != null) Resumable(id, url) else null
+                    ready()
+                }
+
+                "RESUMED" -> ready()
+            }
+        }
+
+        private fun invalidSession(payload: GatewayPayload) {
+            if (payload.d?.jsonPrimitive?.booleanOrNull != true) forgetSession()
+            reconnectRequested = true
         }
 
         private suspend fun hello(payload: GatewayPayload) {
@@ -158,16 +197,23 @@ class DiscordGateway(
                 }
             }
 
-            identified = activity.value
-            socket.send(OP_IDENTIFY, identify(identified))
+            val previous = resumable
+            if (previous == null) {
+                sequence.set(-1)
+                sent = activity.value
+                socket.send(OP_IDENTIFY, identify(sent))
+            } else socket.send(
+                OP_RESUME,
+                Discord.json.encodeToJsonElement(Resume(token, previous.sessionId, sequence.get()))
+            )
         }
 
         private fun ready() {
             if (presence != null) return
+            resumeAttempts = 0
             onReady()
 
             presence = scope.launch {
-                var sent = identified
                 activity.collect {
                     if (it == sent) return@collect
                     socket.send(OP_PRESENCE_UPDATE, presenceOf(it))
@@ -197,6 +243,8 @@ class DiscordGateway(
         send(Frame.Text(Discord.json.encodeToString(GatewayPayload(op = op, d = data))))
 
     private enum class SessionEnd { Reconnect, AuthFailed }
+
+    private data class Resumable(val sessionId: String, val url: String)
 
     private class ZombieConnectionException : IllegalStateException("Discord gateway stopped acknowledging heartbeats")
 
@@ -239,12 +287,16 @@ class DiscordGateway(
     }
 
     private companion object {
-        const val GATEWAY_URL = "wss://gateway.discord.gg/?v=10&encoding=json&compress=zlib-stream"
+        const val GATEWAY_QUERY = "?v=10&encoding=json&compress=zlib-stream"
+        const val GATEWAY_URL = "wss://gateway.discord.gg/$GATEWAY_QUERY"
+        const val MAX_RESUME_ATTEMPTS = 3
+        const val RECONNECT_CODE: Short = 4000
 
         const val OP_DISPATCH = 0
         const val OP_HEARTBEAT = 1
         const val OP_IDENTIFY = 2
         const val OP_PRESENCE_UPDATE = 3
+        const val OP_RESUME = 6
         const val OP_RECONNECT = 7
         const val OP_INVALID_SESSION = 9
         const val OP_HELLO = 10
@@ -252,6 +304,7 @@ class DiscordGateway(
 
         const val DEFAULT_HEARTBEAT_MS = 41_250L
         val AUTH_FAILED_CODES = setOf<Short>(4004)
+        val SESSION_LOST_CODES = setOf<Short>(4007, 4009)
 
         val CLOSE_TIMEOUT = 3.seconds
         val MIN_BACKOFF = 5.seconds
