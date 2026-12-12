@@ -11,9 +11,9 @@ import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.serialization.kotlinx.json.json
-import io.ktor.client.statement.bodyAsText
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -24,7 +24,8 @@ import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.math.roundToLong
 import kotlin.time.Duration
 
-private const val AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36"
+private const val AGENT =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36"
 
 object Binimum {
     private val client by lazy {
@@ -141,42 +142,40 @@ object Binimum {
         var lastWordIndex = -1
 
         for (index in 0 until node.childNodes.length) {
-            when (val child = node.childNodes.item(index)) {
-                is Element -> {
-                    if (child.tagName != "span") continue
-
-                    val role = child.getAttribute("ttm:role")
-                    val isBackground = background || role == "x-bg"
-                    val hasChildSpans = child.childNodes.hasSpanChild()
-
-                    if (hasChildSpans) {
-                        val nestedLastWordIndex = parseChildren(
-                            node = child,
-                            background = isBackground,
-                            words = words
-                        )
-                        if (nestedLastWordIndex >= 0) lastWordIndex = nestedLastWordIndex
-                    } else {
-                        child.toWord(background = isBackground)?.let { word ->
-                            words += word
-                            lastWordIndex = words.lastIndex
-                        }
-                    }
-                }
-
-                is Node -> {
-                    if (child.nodeType != Node.TEXT_NODE || lastWordIndex < 0) continue
-
-                    val separator = child.nodeValue.takeIf { value ->
-                        value.isNotEmpty() && value.none { it == '\n' || it == '\r' }
-                    } ?: continue
-
-                    words[lastWordIndex] = words[lastWordIndex].copy(separator = separator)
-                }
-            }
+            val child = node.childNodes.item(index)
+            if (child is Element) lastWordIndex = parseSpan(child, background, words) ?: lastWordIndex
+            else appendSeparator(child, words, lastWordIndex)
         }
 
         return lastWordIndex
+    }
+
+    private fun parseSpan(
+        span: Element,
+        background: Boolean,
+        words: MutableList<WordSyncedLyrics.Word>
+    ): Int? {
+        if (span.tagName != "span") return null
+
+        val isBackground = background || span.getAttribute("ttm:role") == "x-bg"
+        if (span.childNodes.hasSpanChild()) return parseChildren(span, isBackground, words).takeIf { it >= 0 }
+
+        words += span.toWord(background = isBackground) ?: return null
+        return words.lastIndex
+    }
+
+    private fun appendSeparator(
+        node: Node,
+        words: MutableList<WordSyncedLyrics.Word>,
+        index: Int
+    ) {
+        if (node.nodeType != Node.TEXT_NODE || index < 0) return
+
+        val separator = node.nodeValue.takeIf { value ->
+            value.isNotEmpty() && value.none { it == '\n' || it == '\r' }
+        } ?: return
+
+        words[index] = words[index].copy(separator = separator)
     }
 
     private fun Element.toWord(background: Boolean): WordSyncedLyrics.Word? {
