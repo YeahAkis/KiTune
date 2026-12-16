@@ -302,6 +302,9 @@ interface DatabaseAccessor {
     @Query("SELECT * FROM Lyrics WHERE songId = :songId")
     fun lyrics(songId: String): Flow<Lyrics?>
 
+    @Query("UPDATE Lyrics SET startTime = :startTime WHERE songId = :songId")
+    fun updateLyricsStartTime(songId: String, startTime: Long?)
+
     @Query("SELECT * FROM Artist WHERE id = :id")
     fun artist(id: String): Flow<Artist?>
 
@@ -1202,13 +1205,13 @@ object Converters {
     @TypeConverter
     fun wordSyncedLyricsFromString(value: String?): WordSyncedLyrics? = value?.let {
         runCatching {
-            json.decodeFromString<WordSyncedLyrics>(it)
+            json.decodeFromString(WordSyncedLyrics.serializer(), it)
         }.getOrNull()
     }
 
     @TypeConverter
     fun wordSyncedLyricsToString(value: WordSyncedLyrics?): String? = value?.let {
-        json.encodeToString(it)
+        json.encodeToString(WordSyncedLyrics.serializer(), it)
     }
 }
 

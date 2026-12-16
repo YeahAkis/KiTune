@@ -267,7 +267,7 @@ fun Lyrics(
             offsetMillis = current.startTime ?: 0L,
             currentPositionMillis = { binder?.player?.currentPosition ?: 0L },
             onOffsetChange = { offset ->
-                query { Database.upsert(current.copy(startTime = offset.takeIf { it != 0L })) }
+                query { Database.updateLyricsStartTime(current.songId, offset.takeIf { it != 0L }) }
             },
             onDismiss = { editingOffset = false }
         )
