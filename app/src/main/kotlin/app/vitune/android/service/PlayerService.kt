@@ -233,7 +233,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM or
             PlaybackState.ACTION_SEEK_TO or
             PlaybackState.ACTION_REWIND or
-            PlaybackState.ACTION_PLAY_FROM_SEARCH
+            PlaybackState.ACTION_PLAY_FROM_SEARCH or
+            PlaybackState.ACTION_PLAY_FROM_MEDIA_ID
 
     private val stateBuilder
         get() = PlaybackState.Builder().setActions(
@@ -1428,6 +1429,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
         private var radioJob: Job? = null
 
+        var mediaIdHandler: ((String) -> Unit)? = null
+
         var isLoadingRadio by mutableStateOf(false)
             private set
 
@@ -1602,6 +1605,10 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         override fun onPlayFromSearch(query: String?, extras: Bundle?) {
             if (query.isNullOrBlank()) return
             binder.playFromSearch(query)
+        }
+
+        override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
+            if (mediaId != null) binder.mediaIdHandler?.invoke(mediaId)
         }
 
         override fun onCustomAction(action: String, extras: Bundle?) {

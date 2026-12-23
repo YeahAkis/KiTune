@@ -3,7 +3,6 @@ package app.vitune.android.service
 import android.content.ComponentName
 import android.content.ContentResolver
 import android.content.ServiceConnection
-import android.media.session.MediaSession
 import android.net.Uri
 import android.os.Bundle
 import android.os.IBinder
@@ -22,8 +21,6 @@ import app.vitune.android.preferences.DataPreferences
 import app.vitune.android.preferences.OrderPreferences
 import app.vitune.android.utils.asMediaItem
 import app.vitune.android.utils.forcePlayAtIndex
-import app.vitune.android.utils.forceSeekToNext
-import app.vitune.android.utils.forceSeekToPrevious
 import app.vitune.android.utils.intent
 import app.vitune.core.data.utils.CallValidator
 import kotlinx.coroutines.CoroutineScope
@@ -44,12 +41,14 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
     private var lastSongs = emptyList<Song>()
 
     private var bound = false
+    private var binder: PlayerService.Binder? = null
 
     private val callValidator by lazy {
         CallValidator(applicationContext, R.xml.allowed_media_browser_callers)
     }
 
     override fun onDestroy() {
+        binder?.mediaIdHandler = null
         coroutineScope.cancel()
         if (bound) unbindService(this)
         super.onDestroy()
@@ -57,9 +56,9 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
 
     override fun onServiceConnected(className: ComponentName, service: IBinder) {
         if (service !is PlayerService.Binder) return
-        bound = true
-        sessionToken = service.mediaSession.sessionToken
-        service.mediaSession.setCallback(SessionCallback(service))
+        binder = service
+        service.mediaIdHandler = { playFromMediaId(binder = service, mediaId = it) }
+        if (sessionToken == null) sessionToken = service.mediaSession.sessionToken
     }
 
     override fun onServiceDisconnected(name: ComponentName) = Unit
@@ -69,7 +68,7 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
         clientUid: Int,
         rootHints: Bundle?
     ) = if (callValidator.canCall(clientPackageName, clientUid)) {
-        bindService(intent<PlayerService>(), this, BIND_AUTO_CREATE)
+        if (!bound) bound = bindService(intent<PlayerService>(), this, BIND_AUTO_CREATE)
         BrowserRoot(
             MediaId.ROOT.id,
             Bundle().apply { putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 1) }
@@ -259,98 +258,83 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
             BrowserMediaItem.FLAG_PLAYABLE
         )
 
-    private inner class SessionCallback(
-        private val binder: PlayerService.Binder
-    ) : MediaSession.Callback() {
-        override fun onPlay() = binder.player.play()
-        override fun onPause() = binder.player.pause()
-        override fun onSkipToPrevious() = binder.player.forceSeekToPrevious()
-        override fun onSkipToNext() = binder.player.forceSeekToNext()
-        override fun onSeekTo(pos: Long) = binder.player.seekTo(pos)
-        override fun onSkipToQueueItem(id: Long) = binder.player.seekToDefaultPosition(id.toInt())
-        override fun onPlayFromSearch(query: String?, extras: Bundle?) {
-            if (query.isNullOrBlank()) return
-            binder.playFromSearch(query)
-        }
+    @Suppress("CyclomaticComplexMethod")
+    @OptIn(UnstableApi::class)
+    private fun playFromMediaId(binder: PlayerService.Binder, mediaId: String) {
+        val data = mediaId.split('/')
+        var index = 0
 
-        @Suppress("CyclomaticComplexMethod")
-        @OptIn(UnstableApi::class)
-        override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
-            val data = mediaId?.split('/') ?: return
-            var index = 0
+        coroutineScope.launch {
+            val mediaItems = when (data.getOrNull(0)?.let { MediaId(it) }) {
+                MediaId.SHUFFLE -> lastSongs
 
-            coroutineScope.launch {
-                val mediaItems = when (data.getOrNull(0)?.let { MediaId(it) }) {
-                    MediaId.SHUFFLE -> lastSongs
-
-                    MediaId.SONGS -> data.getOrNull(1)?.let { songId ->
-                        index = lastSongs.indexOfFirst { it.id == songId }
-                        lastSongs
-                    }
-
-                    MediaId.FAVORITES ->
-                        Database
-                            .favorites()
-                            .first()
-                            .shuffled()
-
-                    MediaId.OFFLINE ->
-                        Database
-                            .songsWithContentLength()
-                            .first()
-                            .filter { binder.isCached(it) }
-                            .map(SongWithContentLength::song)
-                            .shuffled()
-
-                    MediaId.TOP -> {
-                        val duration = DataPreferences.topListPeriod.duration
-                        val length = DataPreferences.topListLength
-
-                        val flow = if (duration != null) Database.trending(
-                            limit = length,
-                            period = duration.inWholeMilliseconds
-                        ) else Database
-                            .songsByPlayTimeDesc(limit = length)
-                            .distinctUntilChanged()
-                            .cancellable()
-
-                        flow.first()
-                    }
-
-                    MediaId.LOCAL ->
-                        Database
-                            .songs(
-                                sortBy = OrderPreferences.localSongSortBy,
-                                sortOrder = OrderPreferences.localSongSortOrder,
-                                isLocal = true
-                            )
-                            .map { songs -> songs.filter { it.durationText != "0:00" } }
-                            .first()
-
-                    MediaId.PLAYLISTS ->
-                        data
-                            .getOrNull(1)
-                            ?.toLongOrNull()
-                            ?.let(Database::playlistWithSongs)
-                            ?.first()
-                            ?.songs
-                            ?.shuffled()
-
-                    MediaId.ALBUMS ->
-                        data
-                            .getOrNull(1)
-                            ?.let(Database::albumSongs)
-                            ?.first()
-
-                    else -> emptyList()
-                }?.map(Song::asMediaItem) ?: return@launch
-
-                withContext(Dispatchers.Main) {
-                    binder.player.forcePlayAtIndex(
-                        items = mediaItems,
-                        index = index.coerceIn(0, mediaItems.size)
-                    )
+                MediaId.SONGS -> data.getOrNull(1)?.let { songId ->
+                    index = lastSongs.indexOfFirst { it.id == songId }
+                    lastSongs
                 }
+
+                MediaId.FAVORITES ->
+                    Database
+                        .favorites()
+                        .first()
+                        .shuffled()
+
+                MediaId.OFFLINE ->
+                    Database
+                        .songsWithContentLength()
+                        .first()
+                        .filter { binder.isCached(it) }
+                        .map(SongWithContentLength::song)
+                        .shuffled()
+
+                MediaId.TOP -> {
+                    val duration = DataPreferences.topListPeriod.duration
+                    val length = DataPreferences.topListLength
+
+                    val flow = if (duration != null) Database.trending(
+                        limit = length,
+                        period = duration.inWholeMilliseconds
+                    ) else Database
+                        .songsByPlayTimeDesc(limit = length)
+                        .distinctUntilChanged()
+                        .cancellable()
+
+                    flow.first()
+                }
+
+                MediaId.LOCAL ->
+                    Database
+                        .songs(
+                            sortBy = OrderPreferences.localSongSortBy,
+                            sortOrder = OrderPreferences.localSongSortOrder,
+                            isLocal = true
+                        )
+                        .map { songs -> songs.filter { it.durationText != "0:00" } }
+                        .first()
+
+                MediaId.PLAYLISTS ->
+                    data
+                        .getOrNull(1)
+                        ?.toLongOrNull()
+                        ?.let(Database::playlistWithSongs)
+                        ?.first()
+                        ?.songs
+                        ?.shuffled()
+
+                MediaId.ALBUMS ->
+                    data
+                        .getOrNull(1)
+                        ?.let(Database::albumSongs)
+                        ?.first()
+
+                else -> emptyList()
+            }?.map(Song::asMediaItem) ?: return@launch
+
+            withContext(Dispatchers.Main) {
+                binder.player.forcePlayAtIndex(
+                    items = mediaItems,
+                    index = index.coerceIn(0, mediaItems.size)
+                )
             }
         }
     }
