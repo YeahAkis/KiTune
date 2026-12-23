@@ -195,6 +195,7 @@
     <string name="sound_search_notice">What the microphone hears is sent to Google to find the song.</string>
     <string name="sound_search_permission_declined">KiTune needs the microphone permission to listen</string>
     <string name="sound_search_again">Try again</string>
+    <string name="sound_search_history">Found before</string>
     <string name="sound_search_score">%1$d%%</string>
     <string name="social">Social</string>
     <string name="contact">Contact</string>

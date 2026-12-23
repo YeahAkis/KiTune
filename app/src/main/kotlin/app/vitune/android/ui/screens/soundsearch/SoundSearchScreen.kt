@@ -1,6 +1,7 @@
 package app.vitune.android.ui.screens.soundsearch
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import app.vitune.android.R
 import app.vitune.android.ui.components.themed.Scaffold
@@ -8,13 +9,16 @@ import app.vitune.android.ui.screens.GlobalRoutes
 import app.vitune.android.ui.screens.Route
 import app.vitune.compose.persist.PersistMapCleanup
 import app.vitune.compose.routing.RouteHandler
+import java.util.UUID
 
 @Route
 @Composable
 fun SoundSearchScreen() {
     val saveableStateHolder = rememberSaveableStateHolder()
 
-    PersistMapCleanup(prefix = "soundSearch/")
+    val tag = rememberSaveable { "soundSearch/${UUID.randomUUID()}" }
+
+    PersistMapCleanup(prefix = tag)
 
     RouteHandler {
         GlobalRoutes()
@@ -31,7 +35,7 @@ fun SoundSearchScreen() {
                 }
             ) { currentTabIndex ->
                 saveableStateHolder.SaveableStateProvider(currentTabIndex) {
-                    SoundSearch()
+                    SoundSearch(tag = tag)
                 }
             }
         }

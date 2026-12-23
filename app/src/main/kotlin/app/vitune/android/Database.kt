@@ -65,6 +65,8 @@ import app.vitune.android.models.SongArtistMap
 import app.vitune.android.models.SongPlaylistMap
 import app.vitune.android.models.SongWithContentLength
 import app.vitune.android.models.SortedSongPlaylistMap
+import app.vitune.android.models.SoundSearchMatch
+import app.vitune.android.models.SoundSearchMatchWithSong
 import app.vitune.android.service.LOCAL_KEY_PREFIX
 import app.vitune.core.data.enums.AlbumSortBy
 import app.vitune.core.data.enums.ArtistSortBy
@@ -286,6 +288,16 @@ interface DatabaseAccessor {
 
     @Query("DELETE FROM SearchQuery")
     fun clearQueries()
+
+    @Transaction
+    @Query("SELECT * FROM SoundSearchMatch ORDER BY timestamp DESC")
+    fun soundSearchMatches(): Flow<List<SoundSearchMatchWithSong>>
+
+    @Query("DELETE FROM SoundSearchMatch")
+    fun clearSoundSearchMatches()
+
+    @Query("DELETE FROM SoundSearchMatch WHERE songId = :songId")
+    fun deleteSoundSearchMatches(songId: String)
 
     @Query("SELECT * FROM Song WHERE id = :id")
     fun song(id: String): Flow<Song?>
@@ -768,6 +780,22 @@ interface DatabaseAccessor {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insert(searchQuery: SearchQuery)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun insert(soundSearchMatch: SoundSearchMatch): Long
+
+    @Transaction
+    fun insertSoundSearchMatch(mediaItem: MediaItem, id: Long = 0): Long {
+        insert(mediaItem)
+        deleteSoundSearchMatches(mediaItem.mediaId)
+        return insert(
+            SoundSearchMatch(
+                id = id,
+                songId = mediaItem.mediaId,
+                timestamp = System.currentTimeMillis()
+            )
+        )
+    }
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     fun insert(playlist: Playlist): Long
 
@@ -861,6 +889,9 @@ interface DatabaseAccessor {
     fun delete(searchQuery: SearchQuery)
 
     @Delete
+    fun delete(soundSearchMatch: SoundSearchMatch)
+
+    @Delete
     fun delete(playlist: Playlist)
 
     @Delete
@@ -887,6 +918,7 @@ interface DatabaseAccessor {
         Album::class,
         SongAlbumMap::class,
         SearchQuery::class,
+        SoundSearchMatch::class,
         QueuedMediaItem::class,
         Format::class,
         Event::class,
@@ -894,7 +926,7 @@ interface DatabaseAccessor {
         PipedSession::class
     ],
     views = [SortedSongPlaylistMap::class],
-    version = 32,
+    version = 33,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
@@ -923,7 +955,8 @@ interface DatabaseAccessor {
         AutoMigration(from = 28, to = 29),
         AutoMigration(from = 29, to = 30),
         AutoMigration(from = 30, to = 31),
-        AutoMigration(from = 31, to = 32)
+        AutoMigration(from = 31, to = 32),
+        AutoMigration(from = 32, to = 33)
     ]
 )
 @TypeConverters(Converters::class)

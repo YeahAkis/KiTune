@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
@@ -16,6 +17,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,9 +34,11 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,12 +50,18 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.media3.common.MediaItem
+import app.vitune.android.Database
 import app.vitune.android.LocalPlayerAwareWindowInsets
 import app.vitune.android.LocalPlayerServiceBinder
 import app.vitune.android.R
+import app.vitune.android.models.Song
+import app.vitune.android.models.SoundSearchMatchWithSong
 import app.vitune.android.preferences.DataPreferences
+import app.vitune.android.query
 import app.vitune.android.ui.components.LocalMenuState
 import app.vitune.android.ui.components.themed.Header
+import app.vitune.android.ui.components.themed.HeaderIconButton
 import app.vitune.android.ui.components.themed.NonQueuedMediaItemMenu
 import app.vitune.android.ui.components.themed.PrimaryButton
 import app.vitune.android.ui.components.themed.SecondaryTextButton
@@ -68,20 +78,30 @@ import app.vitune.android.utils.secondary
 import app.vitune.android.utils.semiBold
 import app.vitune.android.utils.thumbnail
 import app.vitune.compose.persist.persist
+import app.vitune.compose.persist.persistList
 import app.vitune.core.ui.Dimensions
 import app.vitune.core.ui.LocalAppearance
 import app.vitune.core.ui.utils.px
 import app.vitune.core.ui.utils.roundedShape
 import app.vitune.providers.innertube.Innertube
+import app.vitune.providers.innertube.models.NavigationEndpoint
 import app.vitune.providers.innertube.models.bodies.QueueBody
 import app.vitune.providers.innertube.requests.queue
 import app.vitune.providers.soundsearch.SoundSearch
 import coil3.compose.AsyncImage
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val MAX_SECONDS = 15
+
+val soundSearchRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
 @Immutable
 private data class FoundSong(
@@ -96,7 +116,10 @@ private sealed interface SoundSearchState {
     data object Searching : SoundSearchState
     data object NoMatch : SoundSearchState
     data object Failed : SoundSearchState
-    data class Found(val songs: ImmutableList<FoundSong>) : SoundSearchState
+    data class Found(
+        val songs: ImmutableList<FoundSong>,
+        val matchId: Long
+    ) : SoundSearchState
 }
 
 private val SoundSearchState.isRunning
@@ -126,23 +149,59 @@ private suspend fun recognize(
     }
 
     return if (found.isEmpty()) SoundSearchState.NoMatch
-    else SoundSearchState.Found(found.toImmutableList())
+    else SoundSearchState.Found(
+        songs = found.toImmutableList(),
+        matchId = saveMatch(found.first().song)
+    )
 }
 
+private suspend fun saveMatch(song: Innertube.SongItem, id: Long = 0) =
+    if (DataPreferences.pauseSearchHistory) id
+    else withContext(Dispatchers.IO) {
+        runCatching { Database.insertSoundSearchMatch(mediaItem = song.asMediaItem, id = id) }.getOrDefault(id)
+    }
+
 @Composable
-fun SoundSearch(modifier: Modifier = Modifier) {
+fun SoundSearch(tag: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val binder = LocalPlayerServiceBinder.current
+    val coroutineScope = rememberCoroutineScope()
 
-    var state by persist<SoundSearchState>("soundSearch/state", SoundSearchState.Idle)
-    var attempt by remember { mutableIntStateOf(0) }
+    var state by persist<SoundSearchState>("$tag/state", SoundSearchState.Idle)
+    var history by persistList<SoundSearchMatchWithSong>("$tag/history")
+    var listeningJob by remember { mutableStateOf<Job?>(null) }
+    var hasAutoStarted by rememberSaveable { mutableStateOf(false) }
     var level by remember { mutableFloatStateOf(0f) }
     var denied by remember { mutableStateOf(false) }
 
+    LaunchedEffect(Unit) {
+        Database.soundSearchMatches().collect { history = it.toImmutableList() }
+    }
+
     val start: () -> Unit = {
+        val previousJob = listeningJob
+
         DataPreferences.soundSearchNoticeSeen = true
         denied = false
-        attempt++
+        listeningJob = coroutineScope.launch {
+            previousJob?.cancelAndJoin()
+
+            val player = binder?.player
+            val wasPlaying = player?.isPlaying == true
+            if (wasPlaying) player.pause()
+
+            state = SoundSearchState.Listening
+            try {
+                state = recognize(
+                    onLevel = { level = it },
+                    onHeardEnough = { state = SoundSearchState.Searching }
+                )
+            } finally {
+                level = 0f
+                if (state.isRunning) state = SoundSearchState.Idle
+                if (wasPlaying && state !is SoundSearchState.Found) player.play()
+            }
+        }
     }
 
     val launcher = rememberLauncherForActivityResult(
@@ -154,33 +213,28 @@ fun SoundSearch(modifier: Modifier = Modifier) {
         if (context.hasPermission(Manifest.permission.RECORD_AUDIO)) start()
         else launcher.launch(Manifest.permission.RECORD_AUDIO)
     }
+    val currentListen by rememberUpdatedState(listen)
 
     LaunchedEffect(Unit) {
-        if (state == SoundSearchState.Idle && DataPreferences.soundSearchNoticeSeen) listen()
+        if (hasAutoStarted) return@LaunchedEffect
+        hasAutoStarted = true
+        if (state == SoundSearchState.Idle && DataPreferences.soundSearchNoticeSeen) currentListen()
+    }
+
+    LaunchedEffect(Unit) {
+        soundSearchRequests.collect {
+            if (!state.isRunning && DataPreferences.soundSearchNoticeSeen) currentListen()
+        }
     }
 
     LifecycleStartEffect(Unit) {
-        onStopOrDispose { attempt = 0 }
+        onStopOrDispose { listeningJob?.cancel() }
     }
 
-    LaunchedEffect(attempt) {
-        if (attempt == 0) return@LaunchedEffect
-
-        val player = binder?.player
-        val wasPlaying = player?.isPlaying == true
-        if (wasPlaying) player.pause()
-
-        state = SoundSearchState.Listening
-        try {
-            state = recognize(
-                onLevel = { level = it },
-                onHeardEnough = { state = SoundSearchState.Searching }
-            )
-        } finally {
-            level = 0f
-            if (state.isRunning) state = SoundSearchState.Idle
-            if (wasPlaying && state !is SoundSearchState.Found) player.play()
-        }
+    fun play(mediaItem: MediaItem, endpoint: NavigationEndpoint.Endpoint.Watch?) {
+        binder?.stopRadio()
+        binder?.player?.forcePlay(mediaItem)
+        binder?.setupRadio(endpoint)
     }
 
     Column(
@@ -203,16 +257,36 @@ fun SoundSearch(modifier: Modifier = Modifier) {
             is SoundSearchState.Found -> {
                 val single = current.songs.singleOrNull()?.takeIf { it.score == null }
 
-                if (single != null) FoundSongDetails(song = single.song)
-                else FoundSongList(songs = current.songs)
+                if (single != null) FoundSongDetails(
+                    song = single.song,
+                    onPlay = { play(single.song.asMediaItem, single.song.info?.endpoint) }
+                ) else FoundSongList(
+                    songs = current.songs,
+                    onPlay = { song ->
+                        play(song.asMediaItem, song.info?.endpoint)
+                        coroutineScope.launch { saveMatch(song = song, id = current.matchId) }
+                    }
+                )
             }
 
-            else -> Recorder(
-                state = current,
-                level = level,
-                denied = denied,
-                onClick = { if (current.isRunning) attempt = 0 else listen() }
-            )
+            else -> {
+                Recorder(
+                    state = current,
+                    level = level,
+                    denied = denied,
+                    onClick = { if (current.isRunning) listeningJob?.cancel() else listen() }
+                )
+
+                if (history.isNotEmpty()) MatchHistory(
+                    matches = history,
+                    onPlay = { song ->
+                        play(
+                            mediaItem = song.asMediaItem,
+                            endpoint = NavigationEndpoint.Endpoint.Watch(videoId = song.id)
+                        )
+                    }
+                )
+            }
         }
     }
 }
@@ -297,6 +371,7 @@ private fun Recorder(
 @Composable
 private fun FoundSongDetails(
     song: Innertube.SongItem,
+    onPlay: () -> Unit,
     modifier: Modifier = Modifier
 ) = Column(
     horizontalAlignment = Alignment.CenterHorizontally,
@@ -306,7 +381,6 @@ private fun FoundSongDetails(
         .padding(horizontal = 16.dp, vertical = 24.dp)
 ) {
     val (_, typography) = LocalAppearance.current
-    val binder = LocalPlayerServiceBinder.current
     val thumbnailSize = 200.dp
 
     AsyncImage(
@@ -330,11 +404,7 @@ private fun FoundSongDetails(
 
     PrimaryButton(
         icon = R.drawable.play,
-        onClick = {
-            binder?.stopRadio()
-            binder?.player?.forcePlay(song.asMediaItem)
-            binder?.setupRadio(song.info?.endpoint)
-        },
+        onClick = onPlay,
         modifier = Modifier.padding(top = 16.dp)
     )
 }
@@ -343,6 +413,7 @@ private fun FoundSongDetails(
 @Composable
 private fun FoundSongList(
     songs: ImmutableList<FoundSong>,
+    onPlay: (Innertube.SongItem) -> Unit,
     modifier: Modifier = Modifier
 ) = Column(modifier = modifier) {
     val (_, typography) = LocalAppearance.current
@@ -373,11 +444,80 @@ private fun FoundSongList(
                         )
                     }
                 },
-                onClick = {
-                    binder?.stopRadio()
-                    binder?.player?.forcePlay(song.asMediaItem)
-                    binder?.setupRadio(song.info?.endpoint)
+                onClick = { onPlay(song) }
+            )
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MatchHistory(
+    matches: ImmutableList<SoundSearchMatchWithSong>,
+    onPlay: (Song) -> Unit,
+    modifier: Modifier = Modifier
+) = Column(modifier = modifier) {
+    val (colorPalette, typography) = LocalAppearance.current
+    val binder = LocalPlayerServiceBinder.current
+    val menuState = LocalMenuState.current
+    val [currentMediaId, playing] = playingSong(binder)
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        BasicText(
+            text = stringResource(R.string.sound_search_history),
+            style = typography.m.semiBold
+        )
+
+        SecondaryTextButton(
+            text = stringResource(R.string.clear),
+            onClick = { query { Database.clearSoundSearchMatches() } }
+        )
+    }
+
+    matches.forEach { (match, song) ->
+        SongItem(
+            song = song,
+            thumbnailSize = Dimensions.thumbnails.song,
+            trailingContent = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    BasicText(
+                        text = DateUtils.getRelativeTimeSpanString(
+                            match.timestamp,
+                            System.currentTimeMillis(),
+                            DateUtils.MINUTE_IN_MILLIS,
+                            DateUtils.FORMAT_ABBREV_ALL
+                        ).toString(),
+                        style = typography.xxs.secondary
+                    )
+
+                    HeaderIconButton(
+                        icon = R.drawable.close,
+                        color = colorPalette.textDisabled,
+                        onClick = { query { Database.delete(match) } }
+                    )
                 }
+            },
+            showDuration = false,
+            isPlaying = playing && currentMediaId == song.id,
+            modifier = Modifier.combinedClickable(
+                onLongClick = {
+                    menuState.display {
+                        NonQueuedMediaItemMenu(
+                            onDismiss = menuState::hide,
+                            mediaItem = song.asMediaItem
+                        )
+                    }
+                },
+                onClick = { onPlay(song) }
             )
         )
     }
