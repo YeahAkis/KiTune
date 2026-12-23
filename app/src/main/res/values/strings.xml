@@ -186,6 +186,16 @@
     <string name="view_album">View album</string>
     <string name="view_playlist">View playlist</string>
     <string name="search_placeholder">Search…</string>
+    <string name="sound_search">Search by sound</string>
+    <string name="sound_search_start">Play, sing or hum a song</string>
+    <string name="sound_search_listening">Listening…</string>
+    <string name="sound_search_searching">Searching…</string>
+    <string name="sound_search_no_match">No match, try again a bit louder or closer</string>
+    <string name="sound_search_failed">Something went wrong, tap to try again</string>
+    <string name="sound_search_notice">What the microphone hears is sent to Google to find the song.</string>
+    <string name="sound_search_permission_declined">KiTune needs the microphone permission to listen</string>
+    <string name="sound_search_again">Try again</string>
+    <string name="sound_search_score">%1$d%%</string>
     <string name="social">Social</string>
     <string name="contact">Contact</string>
     <string name="github">GitHub</string>

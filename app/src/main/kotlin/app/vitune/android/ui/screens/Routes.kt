@@ -19,6 +19,7 @@ import app.vitune.android.ui.screens.search.SearchScreen
 import app.vitune.android.ui.screens.searchresult.SearchResultScreen
 import app.vitune.android.ui.screens.settings.LogsScreen
 import app.vitune.android.ui.screens.settings.SettingsScreen
+import app.vitune.android.ui.screens.soundsearch.SoundSearchScreen
 import app.vitune.android.utils.toast
 import app.vitune.compose.routing.Route0
 import app.vitune.compose.routing.Route1
@@ -48,6 +49,7 @@ val moodRoute = Route1<Mood>("moodRoute")
 val searchResultRoute = Route1<String>("searchResultRoute")
 val searchRoute = Route1<String>("searchRoute")
 val settingsRoute = Route0("settingsRoute")
+val soundSearchRoute = Route0("soundSearchRoute")
 
 @Composable
 fun RouteHandlerScope.GlobalRoutes() {
@@ -108,8 +110,13 @@ fun RouteHandlerScope.GlobalRoutes() {
                         toast(getString(R.string.error_url, url))
                     }
                 }
-            }
+            },
+            onSoundSearch = { soundSearchRoute() }
         )
+    }
+
+    soundSearchRoute {
+        SoundSearchScreen()
     }
 
     searchResultRoute { query ->

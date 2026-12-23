@@ -22,6 +22,7 @@ KiTune is my fork of [ViTune](https://github.com/bartoostveen/ViTune), which is 
 - Plays songs and videos from YouTube Music, also in the background
 - Caches songs for offline playback, and plays the music already on your phone
 - Synced and word-synced lyrics
+- Finds songs by sound: play, sing or hum one and it looks for the closest match
 - Local playlists, with optional sync through Piped
 - Imports playlists from YouTube
 - Shows what you're listening to on Discord

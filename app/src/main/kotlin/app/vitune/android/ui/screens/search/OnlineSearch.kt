@@ -51,6 +51,7 @@ import app.vitune.android.preferences.DataPreferences
 import app.vitune.android.query
 import app.vitune.android.ui.components.themed.FloatingActionsContainerWithScrollToTop
 import app.vitune.android.ui.components.themed.Header
+import app.vitune.android.ui.components.themed.HeaderIconButton
 import app.vitune.android.ui.components.themed.SecondaryTextButton
 import app.vitune.android.utils.align
 import app.vitune.android.utils.center
@@ -75,6 +76,7 @@ fun OnlineSearch(
     onTextFieldValueChange: (TextFieldValue) -> Unit,
     onSearch: (String) -> Unit,
     onViewPlaylist: (String) -> Unit,
+    onSoundSearch: () -> Unit,
     decorationBox: @Composable (@Composable () -> Unit) -> Unit,
     focused: Boolean,
     modifier: Modifier = Modifier
@@ -176,6 +178,9 @@ fun OnlineSearch(
                     if (textFieldValue.text.isNotEmpty()) SecondaryTextButton(
                         text = stringResource(R.string.clear),
                         onClick = { onTextFieldValueChange(TextFieldValue()) }
+                    ) else HeaderIconButton(
+                        icon = R.drawable.mic,
+                        onClick = onSoundSearch
                     )
                 }
             )

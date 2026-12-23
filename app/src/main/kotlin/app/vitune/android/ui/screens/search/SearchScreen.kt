@@ -30,7 +30,8 @@ import app.vitune.core.ui.LocalAppearance
 fun SearchScreen(
     initialTextInput: String,
     onSearch: (String) -> Unit,
-    onViewPlaylist: (String) -> Unit
+    onViewPlaylist: (String) -> Unit,
+    onSoundSearch: () -> Unit
 ) {
     val saveableStateHolder = rememberSaveableStateHolder()
 
@@ -91,6 +92,7 @@ fun SearchScreen(
                             onTextFieldValueChange = onTextFieldValueChanged,
                             onSearch = onSearch,
                             onViewPlaylist = onViewPlaylist,
+                            onSoundSearch = onSoundSearch,
                             decorationBox = decorationBox,
                             focused = child == null
                         )
