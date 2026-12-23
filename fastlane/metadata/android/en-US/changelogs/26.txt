@@ -1,0 +1,5 @@
+* Search by sound: play, sing or hum a song to find it
+* Yearly recap of what you listened to
+* Voice search can play artists, albums, playlists and genres
+* Fixed songs not loading because of a 403 error
+* Fixed invisible text after reopening the app
