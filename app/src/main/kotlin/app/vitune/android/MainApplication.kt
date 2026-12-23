@@ -39,6 +39,7 @@ import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -81,6 +82,8 @@ import app.vitune.android.ui.screens.player.Thumbnail
 import app.vitune.android.ui.screens.playlistRoute
 import app.vitune.android.ui.screens.searchResultRoute
 import app.vitune.android.ui.screens.settingsRoute
+import app.vitune.android.ui.screens.soundSearchRoute
+import app.vitune.android.ui.screens.soundsearch.soundSearchRequests
 import app.vitune.android.utils.DisposableListener
 import app.vitune.android.utils.KeyedCrossfade
 import app.vitune.android.utils.LocalMonetCompat
@@ -96,6 +99,7 @@ import app.vitune.android.utils.maybeExitPip
 import app.vitune.android.utils.setDefaultPalette
 import app.vitune.android.utils.shouldBePlaying
 import app.vitune.android.utils.toast
+import app.vitune.android.utils.updateShortcuts
 import app.vitune.compose.persist.LocalPersistMap
 import app.vitune.compose.persist.PersistMap
 import app.vitune.compose.preferences.PreferencesHolder
@@ -134,6 +138,7 @@ import com.valentinilk.shimmer.LocalShimmerTheme
 import dev.kdrag0n.monet.theme.ColorScheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -172,6 +177,7 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
     val monet get() = _monet ?: throw MonetActivityAccessException()
 
     private var isShowingSleepTimer by mutableStateOf(false)
+    private val collapsePlayerRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     override fun onStart() {
         super.onStart()
@@ -267,6 +273,12 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
                 collapsedBound = Dimensions.items.collapsedPlayerHeight + bottomDp,
                 expandedBound = maxHeight
             )
+
+            LaunchedEffect(playerBottomSheetState) {
+                collapsePlayerRequests.collect {
+                    if (playerBottomSheetState.expanded) playerBottomSheetState.collapseSoft()
+                }
+            }
 
             val playerAwareWindowInsets = remember(
                 bottomDp,
@@ -390,6 +402,12 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
 
             ACTION_SLEEP_TIMER -> isShowingSleepTimer = true
 
+            ACTION_SOUND_SEARCH -> {
+                collapsePlayerRequests.tryEmit(Unit)
+                if (soundSearchRequests.subscriptionCount.value > 0) soundSearchRequests.emit(Unit)
+                else soundSearchRoute.ensureGlobal()
+            }
+
             Intent.ACTION_VIEW, Intent.ACTION_SEND -> {
                 val uri = intent.data
                     ?: runCatching { extras?.text?.toUri() }.getOrNull()
@@ -420,6 +438,7 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
 
     companion object {
         const val ACTION_SLEEP_TIMER = "app.vitune.android.action.SLEEP_TIMER"
+        const val ACTION_SOUND_SEARCH = "app.vitune.android.action.SOUND_SEARCH"
     }
 
     override fun onStop() {
@@ -532,6 +551,7 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
 
         MonetCompat.enablePaletteCompat()
         ServiceNotifications.createAll()
+        coroutineScope.launch { updateShortcuts() }
     }
 
     override fun newImageLoader(context: PlatformContext) = ImageLoader.Builder(this)
