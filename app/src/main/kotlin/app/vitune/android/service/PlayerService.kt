@@ -724,7 +724,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             LyricsFetcher.prefetch(player.getMediaItemAt(index))
         }
 
-        val upcomingIds = (1..PREFETCH_LOOKAHEAD).mapNotNull { offset ->
+        val lookahead = if (isFallingBackToYtDlp()) 1 else PREFETCH_LOOKAHEAD
+        val upcomingIds = (1..lookahead).mapNotNull { offset ->
             val index = player.currentMediaItemIndex + offset
             if (index >= player.mediaItemCount) return@mapNotNull null
             player.getMediaItemAt(index).mediaId.removePrefix("https://youtube.com/watch?v=")
@@ -1696,6 +1697,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         private const val MINUTE_MILLIS = 60_000L
         private const val MIN_LOADABLE_RETRY_COUNT = 6
         private const val MAX_ERROR_RECOVERY_ATTEMPTS = 3
+        private const val MAX_INNERTUBE_REJECTIONS = 2
+        private const val EXTRACTOR_BLOCK_MS = 30 * 60_000L
         private val ERROR_RECOVERY_DELAYS = listOf(3.seconds, 10.seconds, 30.seconds)
         private val RECOVERABLE_ERROR_CODES = setOf(
             PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
@@ -1762,12 +1765,27 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 .withAdditionalHeaders(
                     mapOf("User-Agent" to (meta.stream.userAgent ?: UserAgents.DESKTOP))
                 )
-        }.handleUnknownErrors {
+        }.handleUnknownErrors { error ->
+            error.findCause<InvalidResponseCodeException>()
+                ?.takeIf { it.responseCode == HTTP_FORBIDDEN }
+                ?.dataSpec
+                ?.key
+                ?.removePrefix("https://youtube.com/watch?v=")
+                ?.let { onStreamRejected(it, uriCache[it]?.meta?.stream?.extractor) }
             uriCache.clear()
-            if (it.findCause<InvalidResponseCodeException>()?.responseCode == HTTP_FORBIDDEN) {
-                Log.w(TAG, "The stream was rejected, requesting new visitor data")
-                Innertube.resetVisitorData()
-            }
+        }
+
+        private fun onStreamRejected(mediaId: String, extractor: ExtractorMode?) {
+            Log.w(TAG, "$mediaId: the stream from $extractor was rejected")
+            Innertube.resetVisitorData()
+            if (extractor == null) return
+
+            val rejections = rejectedExtractors.merge(mediaId, listOf(extractor)) { old, new -> old + new }
+            val limit = if (extractor == ExtractorMode.InnerTube) MAX_INNERTUBE_REJECTIONS else 1
+            if (rejections.orEmpty().count { it == extractor } < limit) return
+
+            rejectedExtractors.remove(mediaId)
+            blockedExtractors[extractor] = SystemClock.elapsedRealtime() + EXTRACTOR_BLOCK_MS
         }
 
         fun createYouTubeDataSourceResolverFactory(
@@ -1849,7 +1867,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             val lastModified: Long?,
             val userAgent: String?,
             val loudnessDb: Float?,
-            val approxDurationMs: Long?
+            val approxDurationMs: Long?,
+            val extractor: ExtractorMode
         ) {
             private val expiresAtMs = uri.getQueryParameter("expire")?.toLongOrNull()?.times(1000)
 
@@ -1920,7 +1939,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 lastModified = format.lastModified,
                 userAgent = response.context?.client?.userAgent,
                 loudnessDb = response.playerConfig?.audioConfig?.normalizedLoudnessDb,
-                approxDurationMs = format.approxDurationMs
+                approxDurationMs = format.approxDurationMs,
+                extractor = ExtractorMode.InnerTube
             )
         }
 
@@ -1950,7 +1970,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 lastModified = null,
                 userAgent = null,
                 loudnessDb = null,
-                approxDurationMs = streamInfo.duration.takeIf { it > 0 }?.times(1000)
+                approxDurationMs = streamInfo.duration.takeIf { it > 0 }?.times(1000),
+                extractor = ExtractorMode.NewPipe
             )
         }
 
@@ -1976,25 +1997,49 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 lastModified = null,
                 userAgent = if (preferred == null) info.userAgent else preferred.userAgent,
                 loudnessDb = null,
-                approxDurationMs = null
+                approxDurationMs = null,
+                extractor = ExtractorMode.YtDlp
             )
         }
 
+        private val rejectedExtractors = ConcurrentHashMap<String, List<ExtractorMode>>()
+        private val blockedExtractors = ConcurrentHashMap<ExtractorMode, Long>()
+
+        private fun extractorOrder(): List<ExtractorMode> {
+            val order = when (PlayerPreferences.extractorMode) {
+                ExtractorMode.InnerTube ->
+                    listOf(ExtractorMode.InnerTube, ExtractorMode.NewPipe, ExtractorMode.YtDlp)
+
+                ExtractorMode.NewPipe ->
+                    listOf(ExtractorMode.NewPipe, ExtractorMode.InnerTube, ExtractorMode.YtDlp)
+
+                ExtractorMode.YtDlp ->
+                    listOf(ExtractorMode.YtDlp, ExtractorMode.NewPipe, ExtractorMode.InnerTube)
+            }
+
+            val now = SystemClock.elapsedRealtime()
+            val [blocked, usable] = order.partition { (blockedExtractors[it] ?: 0L) > now }
+
+            if (usable.isEmpty()) blockedExtractors.clear()
+            return usable + blocked
+        }
+
+        private fun isFallingBackToYtDlp() =
+            PlayerPreferences.extractorMode != ExtractorMode.YtDlp &&
+                extractorOrder().first() == ExtractorMode.YtDlp
+
         private suspend fun resolveStream(mediaId: String, itags: List<Int>): ResolvedStream {
-            val innertube = "InnerTube" to ::viaInnertube
-            val newPipe = "NewPipe" to ::viaNewPipe
-            val ytDlp = "yt-dlp" to ::viaYtDlp
-
-            val extractors: List<Pair<String, suspend (String, List<Int>) -> ResolvedStream>> =
-                when (PlayerPreferences.extractorMode) {
-                    ExtractorMode.InnerTube -> listOf(innertube, newPipe, ytDlp)
-                    ExtractorMode.NewPipe -> listOf(newPipe, innertube, ytDlp)
-                    ExtractorMode.YtDlp -> listOf(ytDlp, newPipe, innertube)
-                }
-
             val attempts = mutableListOf<ExtractorAttempt>()
-            extractors.forEach { (name, extractor) ->
-                runCatching { return extractor(mediaId, itags) }.onFailure {
+            extractorOrder().forEach { extractor ->
+                val name = if (extractor == ExtractorMode.YtDlp) "yt-dlp" else extractor.name
+
+                runCatching {
+                    return when (extractor) {
+                        ExtractorMode.InnerTube -> viaInnertube(mediaId, itags)
+                        ExtractorMode.NewPipe -> viaNewPipe(mediaId, itags)
+                        ExtractorMode.YtDlp -> viaYtDlp(mediaId, itags)
+                    }
+                }.onFailure {
                     currentCoroutineContext().ensureActive()
                     Log.w(TAG, "$mediaId: $name failed, ${it.summary}")
                     attempts += ExtractorAttempt(name, it)
