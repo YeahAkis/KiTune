@@ -91,11 +91,14 @@ import app.vitune.android.utils.ConditionalCacheDataSourceFactory
 import app.vitune.android.utils.GlyphInterface
 import app.vitune.android.utils.InvincibleService
 import app.vitune.android.utils.LyricsFetcher
+import app.vitune.android.utils.PlayRequest
+import app.vitune.android.utils.PlayTarget
 import app.vitune.android.utils.TimerJob
 import app.vitune.android.utils.YouTubeDLResponse
 import app.vitune.android.utils.YouTubeRadio
 import app.vitune.android.utils.activityPendingIntent
 import app.vitune.android.utils.asDataSource
+import app.vitune.android.utils.asMediaItem
 import app.vitune.android.utils.broadcastPendingIntent
 import app.vitune.android.utils.chunked
 import app.vitune.android.utils.clearCustomQueue
@@ -111,6 +114,7 @@ import app.vitune.android.utils.intent
 import app.vitune.android.utils.mediaItems
 import app.vitune.android.utils.progress
 import app.vitune.android.utils.readOnlyWhen
+import app.vitune.android.utils.resolve
 import app.vitune.android.utils.setPlaybackPitch
 import app.vitune.android.utils.shouldBePlaying
 import app.vitune.android.utils.thumbnail
@@ -132,11 +136,8 @@ import app.vitune.providers.innertube.Innertube
 import app.vitune.providers.innertube.models.NavigationEndpoint
 import app.vitune.providers.innertube.models.UserAgents
 import app.vitune.providers.innertube.models.bodies.PlayerBody
-import app.vitune.providers.innertube.models.bodies.SearchBody
 import app.vitune.providers.innertube.requests.player
-import app.vitune.providers.innertube.requests.searchPage
 import app.vitune.providers.innertube.requests.visitorData
-import app.vitune.providers.innertube.utils.from
 import app.vitune.providers.sponsorblock.SponsorBlock
 import app.vitune.providers.sponsorblock.models.Action
 import app.vitune.providers.sponsorblock.models.Category
@@ -276,6 +277,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     private lateinit var discordPresence: DiscordPresence
     private var isSleepTimerFading = false
     private var errorRecoveryJob: Job? = null
+    private val queueRestoration = Job()
     private var errorRecoveryAttempts = 0
     private val repairedMediaIds = mutableSetOf<String>()
 
@@ -788,11 +790,17 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     }
 
     private fun maybeRestorePlayerQueue() {
-        if (!PlayerPreferences.persistentQueue) return
+        if (!PlayerPreferences.persistentQueue) {
+            queueRestoration.complete()
+            return
+        }
 
         transaction {
             val queue = Database.queue()
-            if (queue.isEmpty()) return@transaction
+            if (queue.isEmpty()) {
+                queueRestoration.complete()
+                return@transaction
+            }
             Database.clearQueue()
 
             val index = queue
@@ -825,6 +833,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                     startForegroundService(this@PlayerService, intent<PlayerService>())
                     startForeground()
                 }
+                queueRestoration.complete()
             }
         }
     }
@@ -1428,6 +1437,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             get() = timerJob?.millisLeft
 
         private var radioJob: Job? = null
+        private var searchJob: Job? = null
 
         var mediaIdHandler: ((String) -> Unit)? = null
 
@@ -1553,22 +1563,45 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         fun isCached(song: SongWithContentLength) =
             song.contentLength?.let { cache.isCached(song.song.id, 0L, it) } ?: false
 
-        fun playFromSearch(query: String) {
-            coroutineScope.launch {
-                Innertube.searchPage(
-                    body = SearchBody(
-                        query = query,
-                        params = Innertube.SearchFilter.Song.value
-                    ),
-                    fromMusicShelfRendererContent = Innertube.SongItem.Companion::from
-                )
-                    ?.getOrNull()
-                    ?.items
-                    ?.firstOrNull()
-                    ?.info
-                    ?.endpoint
-                    ?.let { playRadio(it) }
+        fun playFromSearch(query: String?, extras: Bundle?) {
+            searchJob?.cancel()
+            searchJob = coroutineScope.launch {
+                val request = PlayRequest.from(query = query, extras = extras)
+                val target = request.resolve()
+                queueRestoration.join()
+
+                when (target) {
+                    is PlayTarget.Radio -> playRadio(target.endpoint)
+
+                    is PlayTarget.Queue -> withContext(Dispatchers.Main) {
+                        stopRadio()
+                        player.clearCustomQueue()
+                        player.forcePlayFromBeginning(target.items)
+                    }
+
+                    null -> if (request == PlayRequest.Anything) resumeOrShuffle()
+                }
             }
+        }
+
+        private suspend fun resumeOrShuffle() {
+            val resumed = withContext(Dispatchers.Main) {
+                if (player.mediaItemCount == 0) return@withContext false
+                if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition(0)
+                player.prepare()
+                player.play()
+                true
+            }
+            if (resumed) return
+
+            val items = Database
+                .songsByPlayTimeDesc(limit = SHUFFLE_SONG_LIMIT)
+                .first()
+                .map(Song::asMediaItem)
+                .let { Database.filterBlacklistedSongs(it) }
+                .shuffled()
+
+            withContext(Dispatchers.Main) { player.forcePlayFromBeginning(items) }
         }
     }
 
@@ -1603,8 +1636,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         }
 
         override fun onPlayFromSearch(query: String?, extras: Bundle?) {
-            if (query.isNullOrBlank()) return
-            binder.playFromSearch(query)
+            binder.playFromSearch(query = query, extras = extras)
         }
 
         override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
@@ -1655,6 +1687,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
     companion object {
         private const val DEFAULT_CACHE_DIRECTORY = "exoplayer"
+        private const val SHUFFLE_SONG_LIMIT = 100
         private const val CHUNK_LENGTH = 4 * 1024 * 1024L
         private const val PRECACHE_HEAD_LENGTH = 512 * 1024L
         private const val BUFFER_FOR_PLAYBACK_MS = 1_000
