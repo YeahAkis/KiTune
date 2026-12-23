@@ -137,6 +137,7 @@ import app.vitune.providers.innertube.models.NavigationEndpoint
 import app.vitune.providers.innertube.models.UserAgents
 import app.vitune.providers.innertube.models.bodies.PlayerBody
 import app.vitune.providers.innertube.requests.player
+import app.vitune.providers.innertube.requests.resetVisitorData
 import app.vitune.providers.innertube.requests.visitorData
 import app.vitune.providers.sponsorblock.SponsorBlock
 import app.vitune.providers.sponsorblock.models.Action
@@ -1761,6 +1762,12 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 .withAdditionalHeaders(
                     mapOf("User-Agent" to (meta.stream.userAgent ?: UserAgents.DESKTOP))
                 )
+        }.handleUnknownErrors {
+            uriCache.clear()
+            if (it.findCause<InvalidResponseCodeException>()?.responseCode == HTTP_FORBIDDEN) {
+                Log.w(TAG, "The stream was rejected, requesting new visitor data")
+                Innertube.resetVisitorData()
+            }
         }
 
         fun createYouTubeDataSourceResolverFactory(

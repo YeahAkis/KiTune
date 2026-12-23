@@ -35,7 +35,7 @@ import java.net.UnknownHostException
 import java.nio.channels.UnresolvedAddressException
 import javax.net.ssl.SSLException
 
-private const val HTTP_FORBIDDEN = 403
+internal const val HTTP_FORBIDDEN = 403
 private const val HTTP_TOO_MANY_REQUESTS = 429
 private const val MAX_SUMMARY_LENGTH = 140
 

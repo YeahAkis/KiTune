@@ -30,6 +30,11 @@ private val visitorDataMutex = Mutex()
 @Volatile
 private var cachedVisitorData: String? = null
 
+@Suppress("UnusedReceiverParameter")
+fun Innertube.resetVisitorData() {
+    cachedVisitorData = null
+}
+
 suspend fun Innertube.visitorData(
     context: Context = Context.DefaultVisionOS,
     refresh: Boolean = false
