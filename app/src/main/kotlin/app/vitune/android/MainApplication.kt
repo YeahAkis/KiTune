@@ -195,7 +195,8 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
             setContent()
         }
 
-        intent?.let { handleIntent(it) }
+        val isFromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !isFromHistory) handleIntent(intent)
         addOnNewIntentListener(::handleIntent)
     }
 
