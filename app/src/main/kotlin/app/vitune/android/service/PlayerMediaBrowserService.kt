@@ -67,7 +67,10 @@ class PlayerMediaBrowserService : MediaBrowserService(), ServiceConnection {
         clientPackageName: String,
         clientUid: Int,
         rootHints: Bundle?
-    ) = if (callValidator.canCall(clientPackageName, clientUid)) {
+    ) = if (
+        rootHints?.getBoolean(BrowserRoot.EXTRA_RECENT) != true &&
+        callValidator.canCall(clientPackageName, clientUid)
+    ) {
         if (!bound) bound = bindService(intent<PlayerService>(), this, BIND_AUTO_CREATE)
         BrowserRoot(
             MediaId.ROOT.id,

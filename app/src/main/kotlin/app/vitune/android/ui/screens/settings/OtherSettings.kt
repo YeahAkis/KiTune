@@ -82,7 +82,7 @@ fun OtherSettings() {
         val enabledFlag = PackageManager.COMPONENT_ENABLED_STATE_ENABLED
 
         mutableStateOf(
-            value = context.packageManager.getComponentEnabledSetting(component) == enabledFlag,
+            value = context.packageManager.getComponentEnabledSetting(component) != disabledFlag,
             policy = object : SnapshotMutationPolicy<Boolean> {
                 override fun equivalent(a: Boolean, b: Boolean): Boolean {
                     context.packageManager.setComponentEnabledSetting(

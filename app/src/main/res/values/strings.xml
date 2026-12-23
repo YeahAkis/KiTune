@@ -294,9 +294,9 @@
     <string name="restore_failed">That backup couldn\'t be restored.\nNothing was changed.</string>
     <string name="restore_back">Back to KiTune</string>
     <string name="other">Other</string>
-    <string name="android_auto">Android Auto</string>
-    <string name="android_auto_description">Enable Android Auto support</string>
-    <string name="android_auto_warning">Remember to enable \"Unknown sources\" in the Developer Settings of Android Auto.</string>
+    <string name="android_auto">Android Auto and voice control</string>
+    <string name="android_auto_description">Let Android Auto and Google Assistant browse and play music</string>
+    <string name="android_auto_warning">For Android Auto, remember to enable \"Unknown sources\" in the Developer Settings of Android Auto.</string>
     <string name="search_history">Search history</string>
     <string name="pause_search_history">Pause search history</string>
     <string name="pause_search_history_description">Neither save new searched queries nor show history</string>

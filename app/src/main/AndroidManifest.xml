@@ -222,7 +222,6 @@
 
         <service
             android:name=".service.PlayerMediaBrowserService"
-            android:enabled="false"
             android:exported="true"
             tools:ignore="ExportedService">
 
