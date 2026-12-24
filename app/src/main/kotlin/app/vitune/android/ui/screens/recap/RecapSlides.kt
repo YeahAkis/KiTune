@@ -4,15 +4,9 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -51,10 +45,10 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -63,8 +57,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.center
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toOffset
 import app.vitune.android.R
 import app.vitune.android.models.RecapSong
 import app.vitune.android.models.Song
@@ -145,6 +141,7 @@ fun slidesFor(recap: Recap) = Slide.entries.filter {
 fun RecapSlide(
     slide: Slide,
     recap: Recap,
+    music: RecapMusic?,
     reveal: RecapReveal,
     guessed: String?,
     onGuess: (String) -> Unit,
@@ -155,8 +152,9 @@ fun RecapSlide(
         modifier = Modifier
             .fillMaxSize()
             .background(slide.background)
+            .onGloballyPositioned { reveal.frame = it }
     ) {
-        Ears(color = slide.foreground)
+        RecapBackdrop(slide = slide, recap = recap, music = music, focus = { reveal.focus })
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -186,6 +184,8 @@ fun RecapSlide(
 
 class RecapReveal {
     var skipped by mutableStateOf(false)
+    var focus by mutableStateOf<Offset?>(null)
+    var frame: LayoutCoordinates? = null
     val parts = mutableSetOf<Animatable<Float, AnimationVector1D>>()
     val finished get() = skipped || parts.all { it.value == 1f }
 }
@@ -210,45 +210,6 @@ private fun reveal(
     }
 
     return value
-}
-
-@Composable
-private fun Ears(color: Color) {
-    val transition = rememberInfiniteTransition(label = "ears")
-    val turn by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(40_000, easing = LinearEasing)),
-        label = "turn"
-    )
-    val drift by transition.animateFloat(
-        initialValue = -1f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(5_000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "drift"
-    )
-
-    Canvas(modifier = Modifier.fillMaxSize()) {
-        fun ear(x: Float, y: Float, radius: Float, angle: Float) {
-            val center = Offset(x, y)
-
-            rotate(degrees = angle, pivot = center) {
-                drawPath(
-                    path = Path().apply {
-                        moveTo(x, y - radius)
-                        lineTo(x + radius * 0.87f, y + radius * 0.5f)
-                        lineTo(x - radius * 0.87f, y + radius * 0.5f)
-                        close()
-                    },
-                    color = color.copy(alpha = 0.07f)
-                )
-            }
-        }
-
-        ear(size.width * 0.95f, size.height * 0.16f + drift * 40f, size.width * 0.4f, turn)
-        ear(size.width * 0.05f, size.height * 0.82f - drift * 60f, size.width * 0.55f, -turn)
-        ear(size.width * 0.8f, size.height * 0.95f, size.width * 0.2f, turn * 2)
-    }
 }
 
 @Composable
@@ -326,8 +287,16 @@ private fun Cover(
 @Composable
 private fun Pop(content: @Composable () -> Unit) {
     val scale = reveal(spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessLow), from = 0.3f)
+    val reveal = LocalRecapReveal.current
 
-    Box(modifier = Modifier.scale(scale.value).rotate((1f - scale.value) * -40f)) {
+    Box(
+        modifier = Modifier
+            .onGloballyPositioned {
+                reveal.focus = reveal.frame?.localPositionOf(it, it.size.center.toOffset())
+            }
+            .scale(scale.value)
+            .rotate((1f - scale.value) * -40f)
+    ) {
         content()
     }
 }

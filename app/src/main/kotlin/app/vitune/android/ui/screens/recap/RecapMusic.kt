@@ -8,19 +8,52 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.cache.Cache
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import app.vitune.android.models.Song
 import app.vitune.android.service.PlayerService
 import app.vitune.android.utils.asMediaItem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.abs
 
 private const val VOLUME = 0.8f
 private const val FADE_STEPS = 12
 private const val FADE_STEP_MS = 30L
 private const val READY_TIMEOUT_MS = 8_000L
 private const val READY_POLL_MS = 50L
+private const val SCREEN_DELAY_MS = 25L
+private const val CLOCK_SNAP_MS = 80f
+private const val CLOCK_CORRECTION = 0.3f
+
+private class PlaybackClock {
+    private var player: Player? = null
+    private var reported = 0L
+    private var position = 0f
+    private var frameNanos = 0L
+
+    fun positionAt(player: Player, frameNanos: Long): Long {
+        val current = player.currentPosition
+
+        if (player !== this.player || !player.isPlaying) position = current.toFloat()
+        else {
+            position += (frameNanos - this.frameNanos) / 1e6f
+
+            if (current != reported) {
+                val error = current - position
+                position += if (abs(error) > CLOCK_SNAP_MS) error else error * CLOCK_CORRECTION
+            }
+        }
+
+        this.player = player
+        this.frameNanos = frameNanos
+        reported = current
+        return position.toLong()
+    }
+}
 
 @OptIn(UnstableApi::class)
 class RecapMusic(context: Context, cache: Cache, songs: List<Song>) {
@@ -34,6 +67,8 @@ class RecapMusic(context: Context, cache: Cache, songs: List<Song>) {
     )
 
     private var active: ExoPlayer? = null
+    private val clock = PlaybackClock()
+    private val spectrums = mutableMapOf<ExoPlayer, RecapSpectrum>()
 
     private val players: Map<String, ExoPlayer> = songs
         .distinctBy { it.id }
@@ -81,6 +116,11 @@ class RecapMusic(context: Context, cache: Cache, songs: List<Song>) {
         }
     }
 
+    fun levels(frameNanos: Long): FloatArray? {
+        val player = active ?: return null
+        return spectrums[player]?.levelsAt(clock.positionAt(player, frameNanos) + SCREEN_DELAY_MS)
+    }
+
     fun release() = players.values.forEach { it.release() }
 
     private fun playerFor(song: Song) = players[song.id]?.takeIf { it.playerError == null }
@@ -91,28 +131,44 @@ class RecapMusic(context: Context, cache: Cache, songs: List<Song>) {
         if (!paused) player.play()
     }
 
-    private fun createPlayer(context: Context, song: Song): ExoPlayer = ExoPlayer.Builder(context)
-        .setMediaSourceFactory(sourceFactory)
-        .build()
-        .apply {
-            repeatMode = Player.REPEAT_MODE_ONE
-            volume = 0f
-            addListener(
-                object : Player.Listener {
-                    override fun onPlayerError(error: PlaybackException) {
-                        if (active !== this@apply) return
+    private fun renderersFactory(context: Context, spectrum: RecapSpectrum) =
+        object : DefaultRenderersFactory(context) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink = DefaultAudioSink.Builder(context)
+                .setAudioProcessors(arrayOf(spectrum))
+                .build()
+        }
 
-                        active = players.values.firstOrNull { it.playerError == null }
-                        active?.let {
-                            activate(it)
-                            it.volume = targetVolume
+    private fun createPlayer(context: Context, song: Song): ExoPlayer {
+        val spectrum = RecapSpectrum()
+
+        return ExoPlayer.Builder(context, renderersFactory(context, spectrum))
+            .setMediaSourceFactory(sourceFactory)
+            .build()
+            .apply {
+                spectrums[this] = spectrum
+                repeatMode = Player.REPEAT_MODE_ONE
+                volume = 0f
+                addListener(
+                    object : Player.Listener {
+                        override fun onPlayerError(error: PlaybackException) {
+                            if (active !== this@apply) return
+
+                            active = players.values.firstOrNull { it.playerError == null }
+                            active?.let {
+                                activate(it)
+                                it.volume = targetVolume
+                            }
                         }
                     }
-                }
-            )
-            setMediaItem(song.asMediaItem, song.durationText.toMillis() / 3)
-            prepare()
-        }
+                )
+                setMediaItem(song.asMediaItem, song.durationText.toMillis() / 3)
+                prepare()
+            }
+    }
 
     private fun String?.toMillis(): Long = this
         ?.split(":")

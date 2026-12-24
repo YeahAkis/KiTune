@@ -215,6 +215,7 @@ private fun RecapStory(
             RecapSlide(
                 slide = current,
                 recap = recap,
+                music = music,
                 reveal = reveals.getValue(current),
                 guessed = guessed,
                 onGuess = { guessed = it },
