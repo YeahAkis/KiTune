@@ -1,6 +1,8 @@
 package app.vitune.android.ui.screens.recap
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -33,9 +35,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -138,40 +145,71 @@ fun slidesFor(recap: Recap) = Slide.entries.filter {
 fun RecapSlide(
     slide: Slide,
     recap: Recap,
+    reveal: RecapReveal,
     guessed: String?,
     onGuess: (String) -> Unit,
     onReplay: () -> Unit,
     onClose: () -> Unit
-) = Box(
-    modifier = Modifier
-        .fillMaxSize()
-        .background(slide.background)
-) {
-    Ears(color = slide.foreground)
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+) = CompositionLocalProvider(LocalRecapReveal provides reveal) {
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .systemBarsPadding()
-            .padding(horizontal = 28.dp)
-            .padding(top = 48.dp, bottom = 16.dp)
+            .background(slide.background)
     ) {
-        when (slide) {
-            Slide.Intro -> Intro(slide, recap)
-            Slide.Minutes -> Minutes(slide, recap)
-            Slide.Variety -> Variety(slide, recap)
-            Slide.Guess -> Guess(slide, recap, guessed, onGuess)
-            Slide.TopSong -> TopSong(slide, recap)
-            Slide.TopSongs -> TopSongs(slide, recap)
-            Slide.TopArtist -> TopArtist(slide, recap)
-            Slide.Hours -> Hours(slide, recap)
-            Slide.Months -> Months(slide, recap)
-            Slide.Age -> Age(slide, recap)
-            Slide.Summary -> Summary(slide, recap, onReplay, onClose)
+        Ears(color = slide.foreground)
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+                .padding(horizontal = 28.dp)
+                .padding(top = 48.dp, bottom = 16.dp)
+        ) {
+            when (slide) {
+                Slide.Intro -> Intro(slide, recap)
+                Slide.Minutes -> Minutes(slide, recap)
+                Slide.Variety -> Variety(slide, recap)
+                Slide.Guess -> Guess(slide, recap, guessed, onGuess)
+                Slide.TopSong -> TopSong(slide, recap)
+                Slide.TopSongs -> TopSongs(slide, recap)
+                Slide.TopArtist -> TopArtist(slide, recap)
+                Slide.Hours -> Hours(slide, recap)
+                Slide.Months -> Months(slide, recap)
+                Slide.Age -> Age(slide, recap)
+                Slide.Summary -> Summary(slide, recap, onReplay, onClose)
+            }
         }
     }
+}
+
+class RecapReveal {
+    var skipped by mutableStateOf(false)
+    val parts = mutableSetOf<Animatable<Float, AnimationVector1D>>()
+    val finished get() = skipped || parts.all { it.value == 1f }
+}
+
+private val LocalRecapReveal = compositionLocalOf { RecapReveal() }
+
+@Composable
+private fun reveal(
+    spec: AnimationSpec<Float>,
+    from: Float = 0f
+): Animatable<Float, AnimationVector1D> {
+    val reveal = LocalRecapReveal.current
+    val value = remember { Animatable(from) }
+
+    DisposableEffect(reveal) {
+        reveal.parts += value
+        onDispose { reveal.parts -= value }
+    }
+
+    LaunchedEffect(reveal, reveal.skipped) {
+        if (reveal.skipped) value.snapTo(1f) else value.animateTo(1f, spec)
+    }
+
+    return value
 }
 
 @Composable
@@ -219,11 +257,7 @@ private fun Entrance(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    val shown = remember { Animatable(0f) }
-
-    LaunchedEffect(Unit) {
-        shown.animateTo(1f, tween(durationMillis = 600, delayMillis = delayMs, easing = FastOutSlowInEasing))
-    }
+    val shown = reveal(tween(durationMillis = 600, delayMillis = delayMs, easing = FastOutSlowInEasing))
 
     Box(
         contentAlignment = Alignment.Center,
@@ -263,12 +297,8 @@ private fun Count(
     color: Color,
     delayMs: Int = 300
 ) {
-    val value = remember { Animatable(0f) }
+    val value = reveal(tween(durationMillis = 1_800, delayMillis = delayMs, easing = FastOutSlowInEasing))
     val format = remember { NumberFormat.getIntegerInstance() }
-
-    LaunchedEffect(target) {
-        value.animateTo(1f, tween(durationMillis = 1_800, delayMillis = delayMs, easing = FastOutSlowInEasing))
-    }
 
     BasicText(
         text = format.format((target * value.value.toDouble()).toLong()),
@@ -295,11 +325,7 @@ private fun Cover(
 
 @Composable
 private fun Pop(content: @Composable () -> Unit) {
-    val scale = remember { Animatable(0.3f) }
-
-    LaunchedEffect(Unit) {
-        scale.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessLow))
-    }
+    val scale = reveal(spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessLow), from = 0.3f)
 
     Box(modifier = Modifier.scale(scale.value).rotate((1f - scale.value) * -40f)) {
         content()
@@ -517,12 +543,8 @@ private fun Bars(
     accent: Color,
     gap: Dp
 ) {
-    val grown = remember { Animatable(0f) }
+    val grown = reveal(tween(durationMillis = 1_400, delayMillis = 400, easing = FastOutSlowInEasing))
     val max = values.max().coerceAtLeast(1)
-
-    LaunchedEffect(Unit) {
-        grown.animateTo(1f, tween(durationMillis = 1_400, delayMillis = 400, easing = FastOutSlowInEasing))
-    }
 
     Row(
         horizontalArrangement = Arrangement.spacedBy(gap),

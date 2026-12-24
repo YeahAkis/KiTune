@@ -128,6 +128,7 @@ private fun RecapStory(
 ) {
     val binder = LocalPlayerServiceBinder.current
     val slides = remember(recap) { slidesFor(recap) }
+    val reveals = remember(slides) { slides.associateWith { RecapReveal() } }
 
     var index by remember { mutableIntStateOf(0) }
     var held by remember { mutableStateOf(false) }
@@ -138,6 +139,11 @@ private fun RecapStory(
 
     val slide = slides[index]
     val paused = held || stopped
+
+    fun show(target: Int) {
+        reveals.getValue(slides[target]).skipped = false
+        index = target
+    }
 
     DisposableEffect(binder) {
         val resume = binder?.player?.playWhenReady == true
@@ -171,7 +177,7 @@ private fun RecapStory(
                 easing = LinearEasing
             )
         )
-        if (index < slides.lastIndex) index++
+        if (index < slides.lastIndex) show(index + 1)
     }
 
     Box(
@@ -188,9 +194,11 @@ private fun RecapStory(
                     onLongPress = { },
                     onTap = { offset ->
                         when {
-                            offset.x < size.width / 3 -> if (index > 0) index--
+                            offset.x < size.width / 3 -> if (index > 0) show(index - 1)
+                            !reveals.getValue(slides[index]).finished ->
+                                reveals.getValue(slides[index]).skipped = true
                             slides[index] == Slide.Guess && guessed == null -> Unit
-                            index < slides.lastIndex -> index++
+                            index < slides.lastIndex -> show(index + 1)
                         }
                     }
                 )
@@ -207,11 +215,12 @@ private fun RecapStory(
             RecapSlide(
                 slide = current,
                 recap = recap,
+                reveal = reveals.getValue(current),
                 guessed = guessed,
                 onGuess = { guessed = it },
                 onReplay = {
                     guessed = null
-                    index = 0
+                    show(0)
                 },
                 onClose = onDismiss
             )
