@@ -1,0 +1,4 @@
+* Search by sound from a Quick Settings tile or by holding the app icon
+* Songs you found by sound are saved in a list
+* If YouTube blocks a song, KiTune tries another way to load it
+* Fixed the old queue sometimes playing instead of the song you asked for
