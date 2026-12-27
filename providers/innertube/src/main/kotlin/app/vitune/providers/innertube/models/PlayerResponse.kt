@@ -32,7 +32,7 @@ data class PlayerResponse(
         ) {
             // For music clients only
             val normalizedLoudnessDb: Float?
-                get() = (loudnessDb ?: perceptualLoudnessDb?.plus(7))?.plus(7)?.toFloat()
+                get() = (perceptualLoudnessDb?.plus(7) ?: loudnessDb)?.plus(7)?.toFloat()
         }
     }
 

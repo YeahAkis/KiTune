@@ -147,6 +147,20 @@ data class Context(
                 music = false
             )
         )
+
+        val DefaultIOSProducer = Context(
+            client = Client(
+                clientId = 92,
+                clientName = "IOS_PRODUCER",
+                clientVersion = "0.147.945",
+                deviceMake = "Apple",
+                deviceModel = "iPhone16,2",
+                osName = "iPhone",
+                osVersion = "18.3.2.22D82",
+                userAgent = UserAgents.IOS_PRODUCER,
+                music = false
+            )
+        )
     }
 }
 
@@ -166,4 +180,6 @@ object UserAgents {
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/74.0.3729.157 Safari/537.36"
     const val VISIONOS =
         "com.google.visionos.youtube/1.02 (RealityDevice14,1; U; CPU visionOS 25_6_0 like Mac OS X)"
+    const val IOS_PRODUCER =
+        "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
 }

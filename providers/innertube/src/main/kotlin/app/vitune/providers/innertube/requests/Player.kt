@@ -15,9 +15,9 @@ import kotlinx.coroutines.CancellationException
 
 private suspend fun Innertube.requestPlayer(
     body: PlayerBody,
-    refreshVisitorData: Boolean
+    refreshVisitorData: Boolean = false,
+    baseContext: Context = Context.DefaultVisionOS
 ): PlayerResponse {
-    val baseContext = Context.DefaultVisionOS
     val context = visitorData(context = baseContext, refresh = refreshVisitorData)
         ?.let { baseContext.copy(client = baseContext.client.copy(defaultVisitorData = it)) }
         ?: baseContext
@@ -46,11 +46,20 @@ private val PlayerResponse.isValid
     get() = playabilityStatus?.status == "OK" &&
         streamingData?.adaptiveFormats?.any { it.url != null } == true
 
+private val PlayerResponse.isUnplayable
+    get() = playabilityStatus?.status == "UNPLAYABLE"
+
 suspend fun Innertube.player(body: PlayerBody): Result<PlayerResponse>? = runCatchingCancellable {
-    val first = runCatchingCancellable { requestPlayer(body, refreshVisitorData = false) }
+    val first = runCatchingCancellable { requestPlayer(body) }
         ?.getOrNull()
 
+    val fallback = first?.takeIf { it.isUnplayable }?.let {
+        runCatchingCancellable { requestPlayer(body, baseContext = Context.DefaultIOSProducer) }
+            ?.getOrNull()
+    }
+
     first?.takeIf { it.isValid }
+        ?: fallback?.takeIf { it.isValid }
         ?: runCatchingCancellable { requestPlayer(body, refreshVisitorData = true) }
             ?.getOrElse { first ?: throw it }
         ?: throw CancellationException()
