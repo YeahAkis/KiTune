@@ -7,8 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import app.vitune.core.ui.utils.stateListSaver
+import androidx.compose.runtime.remember
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
@@ -147,7 +146,7 @@ sealed interface Logcat : Parcelable {
 
 @Composable
 fun logcat(): ImmutableList<Logcat> {
-    val lines = rememberSaveable(saver = stateListSaver()) { mutableStateListOf<Logcat>() }
+    val lines = remember { mutableStateListOf<Logcat>() }
 
     LaunchedEffect(Unit) {
         Logcat.logAsFlow().onFirst {
