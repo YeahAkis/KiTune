@@ -1,0 +1,4 @@
+* Fixed Chipmunks and other "made for kids" songs not playing
+* Each recap slide has its own backdrop with a live visualizer
+* Tapping during a recap animation finishes it before skipping
+* Fixed a crash when leaving the app with the debug logs open
