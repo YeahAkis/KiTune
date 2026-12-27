@@ -183,7 +183,7 @@ private fun RestoreScreen(
 
         BasicText(
             text = stringResource(R.string.restore_back),
-            style = style.copy(color = colorResource(R.color.fox_orange)),
+            style = style.copy(color = colorResource(R.color.brand)),
             modifier = Modifier
                 .clickable(onClick = onContinue)
                 .padding(12.dp)
